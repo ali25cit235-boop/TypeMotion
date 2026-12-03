@@ -203,14 +203,27 @@ object FontRegistry {
 
     /** Same as [fontFamilyFor] but by raw asset path (for future fonts). */
     fun fontFamilyForAssetPath(context: Context, assetPath: String): FontFamily {
-        val typeface = typefaceCache.getOrPut(assetPath) {
+        val typeface = typefaceForAssetPath(context, assetPath) ?: return FontFamily.Default
+        return FontFamily(typeface)
+    }
+
+    /**
+     * Raw [Typeface] for a registry font, or null if the asset is missing or
+     * corrupt. Used by the Canvas preview and the export frame renderer,
+     * which draw with android.graphics.Paint (not Compose text). Cached.
+     */
+    fun typefaceFor(context: Context, font: AppFont): Typeface? =
+        typefaceForAssetPath(context, font.assetPath)
+
+    /** Same as [typefaceFor] but by raw asset path (for future fonts). */
+    fun typefaceForAssetPath(context: Context, assetPath: String): Typeface? {
+        return typefaceCache.getOrPut(assetPath) {
             try {
                 Typeface.createFromAsset(context.assets, assetPath)
             } catch (e: Exception) {
-                return FontFamily.Default
+                return null
             }
         }
-        return FontFamily(typeface)
     }
 
     /**
