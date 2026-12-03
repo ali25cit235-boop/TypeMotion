@@ -1,5 +1,6 @@
 package com.typemotion.app.model
 
+import com.typemotion.app.ui.text.StickerEntrance
 import com.typemotion.app.ui.text.TextEntrance
 import kotlin.math.PI
 import kotlin.math.abs
@@ -30,6 +31,8 @@ data class EntranceState(
     val offsetXFrac: Float,
     /** Vertical offset as a fraction of the canvas height (0 = centred). */
     val offsetYFrac: Float,
+    /** Rotation in degrees around the centre (spin-in; 0 for everything else). */
+    val rotationDegrees: Float = 0f,
     /** How many characters of the text are visible (typewriter). */
     val visibleChars: Int
 )
@@ -100,6 +103,80 @@ fun entranceState(
             scale = 1f,
             offsetXFrac = 0f, offsetYFrac = 0f,
             visibleChars = textLength
+        )
+    }
+}
+
+/**
+ * Sticker entry animation — the SAME [EntranceState] engine as text
+ * (Part B / PLAN.md Step 3). One animation per sticker, chosen in the
+ * editor; it runs ONCE on entry while the GIF loops underneath.
+ * [durationMs] is the per-sticker slider value (200–1500 ms, default
+ * 400 ms). After the entry window the state rests at its final values
+ * (alpha 1, scale 1, no offset, no rotation), so the sticker simply
+ * stays put and loops.
+ *
+ * @param localMs milliseconds since this sticker's [TimelineSticker.startMs].
+ */
+fun stickerEntranceState(
+    entrance: StickerEntrance,
+    localMs: Long,
+    durationMs: Long
+): EntranceState {
+    if (localMs < 0) {
+        return EntranceState(
+            visible = false, alpha = 0f, scale = 1f,
+            offsetXFrac = 0f, offsetYFrac = 0f, rotationDegrees = 0f,
+            visibleChars = 0
+        )
+    }
+    val p = (localMs.toFloat() / durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    return when (entrance) {
+        StickerEntrance.SLIDE_FROM_LEFT -> EntranceState(
+            visible = true, alpha = p, scale = 1f,
+            offsetXFrac = (1f - easeOutCubic(p)) * -0.6f, offsetYFrac = 0f,
+            visibleChars = 0
+        )
+        StickerEntrance.SLIDE_FROM_RIGHT -> EntranceState(
+            visible = true, alpha = p, scale = 1f,
+            offsetXFrac = (1f - easeOutCubic(p)) * 0.6f, offsetYFrac = 0f,
+            visibleChars = 0
+        )
+        StickerEntrance.SLIDE_FROM_TOP -> EntranceState(
+            visible = true, alpha = p, scale = 1f,
+            offsetXFrac = 0f,
+            offsetYFrac = (1f - easeOutCubic(p)) * -0.6f,
+            visibleChars = 0
+        )
+        StickerEntrance.SLIDE_FROM_BOTTOM -> EntranceState(
+            visible = true, alpha = p, scale = 1f,
+            offsetXFrac = 0f,
+            offsetYFrac = (1f - easeOutCubic(p)) * 0.6f,
+            visibleChars = 0
+        )
+        StickerEntrance.POP_IN -> EntranceState(
+            visible = true, alpha = p, scale = easeOutBack(p),
+            offsetXFrac = 0f, offsetYFrac = 0f, visibleChars = 0
+        )
+        StickerEntrance.FADE_IN -> EntranceState(
+            visible = true, alpha = p, scale = 1f,
+            offsetXFrac = 0f, offsetYFrac = 0f, visibleChars = 0
+        )
+        StickerEntrance.BOUNCE -> EntranceState(
+            visible = true, alpha = p.coerceAtLeast(0.2f), scale = easeOutBounce(p),
+            offsetXFrac = 0f, offsetYFrac = 0f, visibleChars = 0
+        )
+        StickerEntrance.ZOOM_IN -> EntranceState(
+            visible = true, alpha = p,
+            scale = 0.2f + 0.8f * easeOutCubic(p),
+            offsetXFrac = 0f, offsetYFrac = 0f, visibleChars = 0
+        )
+        StickerEntrance.SPIN_IN -> EntranceState(
+            visible = true, alpha = p,
+            scale = 0.6f + 0.4f * easeOutCubic(p),
+            offsetXFrac = 0f, offsetYFrac = 0f,
+            rotationDegrees = (1f - easeOutCubic(p)) * 360f,
+            visibleChars = 0
         )
     }
 }

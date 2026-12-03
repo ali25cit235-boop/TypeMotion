@@ -1,6 +1,8 @@
 package com.typemotion.app.model
 
 import android.content.Context
+import com.typemotion.app.ui.text.DEFAULT_STICKER_ENTRANCE
+import com.typemotion.app.ui.text.STICKER_ANIMATION_DEFAULT_DURATION_SECONDS
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -78,6 +80,37 @@ object ProjectRepository {
             })
         }
         put("lines", lines)
+        // Step 3 media — missing keys load as empty/off defaults, so
+        // projects saved by Step 2 still open cleanly.
+        val sfx = JSONArray()
+        for (clip in project.sfx) {
+            sfx.put(JSONObject().apply {
+                put("id", clip.id)
+                put("assetPath", clip.assetPath)
+                put("displayName", clip.displayName)
+                put("startMs", clip.startMs)
+                put("durationMs", clip.durationMs)
+                put("volume", clip.volume.toDouble())
+            })
+        }
+        put("sfx", sfx)
+        val stickers = JSONArray()
+        for (sticker in project.stickers) {
+            stickers.put(JSONObject().apply {
+                put("id", sticker.id)
+                put("assetPath", sticker.assetPath)
+                put("displayName", sticker.displayName)
+                put("startMs", sticker.startMs)
+                put("durationMs", sticker.durationMs)
+                put("xFrac", sticker.xFrac.toDouble())
+                put("yFrac", sticker.yFrac.toDouble())
+                put("sizeFrac", sticker.sizeFrac.toDouble())
+                put("entrance", sticker.entrance.name)
+                put("entranceDurationMs", sticker.entranceDurationMs)
+            })
+        }
+        put("stickers", stickers)
+        put("watermarkEnabled", project.watermarkEnabled)
     }
 
     private fun projectFromJson(obj: JSONObject): Project {
@@ -98,12 +131,63 @@ object ProjectRepository {
                 )
             }
         }
+        val sfxList = ArrayList<TimelineSfx>()
+        val sfxArr = obj.optJSONArray("sfx")
+        if (sfxArr != null) {
+            for (i in 0 until sfxArr.length()) {
+                val s = sfxArr.getJSONObject(i)
+                sfxList.add(
+                    TimelineSfx(
+                        id = s.optString("id", ""),
+                        assetPath = s.optString("assetPath", ""),
+                        displayName = s.optString("displayName", ""),
+                        startMs = s.optLong("startMs", 0L),
+                        durationMs = s.optLong("durationMs", 0L),
+                        volume = s.optDouble("volume", 1.0).toFloat()
+                    )
+                )
+            }
+        }
+        val stickerList = ArrayList<TimelineSticker>()
+        val stkArr = obj.optJSONArray("stickers")
+        if (stkArr != null) {
+            for (i in 0 until stkArr.length()) {
+                val s = stkArr.getJSONObject(i)
+                val entrance = try {
+                    com.typemotion.app.ui.text.StickerEntrance.valueOf(
+                        s.optString("entrance", DEFAULT_STICKER_ENTRANCE.name)
+                    )
+                } catch (e: IllegalArgumentException) {
+                    DEFAULT_STICKER_ENTRANCE
+                }
+                stickerList.add(
+                    TimelineSticker(
+                        id = s.optString("id", ""),
+                        assetPath = s.optString("assetPath", ""),
+                        displayName = s.optString("displayName", ""),
+                        startMs = s.optLong("startMs", 0L),
+                        durationMs = s.optLong("durationMs", DEFAULT_STICKER_DURATION_MS),
+                        xFrac = s.optDouble("xFrac", 0.5).toFloat(),
+                        yFrac = s.optDouble("yFrac", 0.5).toFloat(),
+                        sizeFrac = s.optDouble("sizeFrac", DEFAULT_STICKER_SIZE_FRAC.toDouble()).toFloat(),
+                        entrance = entrance,
+                        entranceDurationMs = s.optLong(
+                            "entranceDurationMs",
+                            (STICKER_ANIMATION_DEFAULT_DURATION_SECONDS * 1000f).toLong()
+                        )
+                    )
+                )
+            }
+        }
         return Project(
             id = obj.optString("id", ""),
             title = obj.optString("title", "Untitled"),
             lines = lines,
             createdAt = obj.optLong("createdAt", 0L),
-            updatedAt = obj.optLong("updatedAt", 0L)
+            updatedAt = obj.optLong("updatedAt", 0L),
+            sfx = sfxList,
+            stickers = stickerList,
+            watermarkEnabled = obj.optBoolean("watermarkEnabled", true)
         )
     }
 }

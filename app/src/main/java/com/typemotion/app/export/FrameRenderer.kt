@@ -4,12 +4,17 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Movie
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
+import com.typemotion.app.media.GifMovie
 import com.typemotion.app.model.EntranceState
 import com.typemotion.app.model.Project
 import com.typemotion.app.model.TimelineLine
+import com.typemotion.app.model.TimelineSticker
 import com.typemotion.app.model.entranceState
+import com.typemotion.app.model.stickerEntranceState
 import com.typemotion.app.ui.fonts.FontRegistry
 import com.typemotion.app.ui.text.TextEntrance
 import com.typemotion.app.ui.text.TextStylePresets
@@ -55,6 +60,7 @@ object FrameRenderer {
         canvas.drawColor(BACKGROUND_COLOR)
         val line = activeLineAt(project, timeMs)
         if (line != null) drawLine(context, canvas, line, timeMs - line.startMs)
+        drawStickers(context, canvas, project, timeMs)
         if (drawWatermark) drawWatermark(canvas)
     }
 
@@ -94,6 +100,81 @@ object FrameRenderer {
             baselineY += lineHeight
         }
         canvas.restore()
+    }
+
+    /**
+     * Draw every sticker on screen at [timeMs], with its entry animation
+     * baked in via the shared [stickerEntranceState] engine — the same
+     * maths the preview canvas uses, so preview = export. The GIF frame
+     * is the frame at the sticker's local time (it loops underneath the
+     * one-shot entry animation).
+     */
+    fun drawStickers(context: Context, canvas: Canvas, project: Project, timeMs: Long) {
+        for (sticker in project.stickers) {
+            val localMs = timeMs - sticker.startMs
+            if (localMs < 0 || localMs >= sticker.durationMs) continue
+            drawSticker(context, canvas, sticker, localMs, 1080f, 1920f)
+        }
+    }
+
+    /** Draw one sticker on a canvas of [canvasWidth]×[canvasHeight]. */
+    fun drawSticker(
+        context: Context,
+        canvas: Canvas,
+        sticker: TimelineSticker,
+        localMs: Long,
+        canvasWidth: Float,
+        canvasHeight: Float
+    ) {
+        val state: EntranceState =
+            stickerEntranceState(sticker.entrance, localMs, sticker.entranceDurationMs)
+        if (!state.visible || state.alpha <= 0f) return
+        val movie = GifMovie.movieFor(context, sticker.assetPath)
+        val cx = sticker.xFrac * canvasWidth
+        val cy = sticker.yFrac * canvasHeight
+        val width = (sticker.sizeFrac * canvasWidth).coerceAtLeast(1f)
+        if (movie != null && movie.width() > 0 && movie.height() > 0) {
+            val height = width * movie.height().toFloat() / movie.width().toFloat()
+            val left = cx - width / 2f
+            val top = cy - height / 2f
+            val duration = movie.duration().takeIf { it > 0 } ?: 1000
+            @Suppress("DEPRECATION")
+            movie.setTime((localMs % duration).toInt())
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                alpha = (state.alpha * 255f).toInt().coerceIn(0, 255)
+            }
+            canvas.save()
+            canvas.translate(canvasWidth * state.offsetXFrac, canvasHeight * state.offsetYFrac)
+            canvas.translate(cx, cy)
+            canvas.rotate(state.rotationDegrees)
+            canvas.scale(state.scale, state.scale)
+            canvas.translate(-cx, -cy)
+            canvas.save()
+            canvas.translate(left, top)
+            canvas.scale(width / movie.width(), height / movie.height())
+            @Suppress("DEPRECATION")
+            movie.draw(canvas, 0f, 0f, paint)
+            canvas.restore()
+            canvas.restore()
+        } else {
+            // Fallback: undecodable GIF — draw its first frame statically.
+            val bitmap = GifMovie.firstFrameBitmap(context, sticker.assetPath) ?: return
+            val aspect = bitmap.height.toFloat() / bitmap.width.toFloat()
+            val height = width * aspect
+            val dst = RectF(cx - width / 2f, cy - height / 2f, cx + width / 2f, cy + height / 2f)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                alpha = (state.alpha * 255f).toInt().coerceIn(0, 255)
+            }
+            canvas.save()
+            canvas.translate(canvasWidth * state.offsetXFrac, canvasHeight * state.offsetYFrac)
+            canvas.translate(cx, cy)
+            canvas.rotate(state.rotationDegrees)
+            canvas.scale(state.scale, state.scale)
+            canvas.translate(-cx, -cy)
+            canvas.drawBitmap(bitmap, null, dst, paint)
+            canvas.restore()
+            bitmap.recycle()
+        }
     }
 
     private fun drawWatermark(canvas: Canvas) {

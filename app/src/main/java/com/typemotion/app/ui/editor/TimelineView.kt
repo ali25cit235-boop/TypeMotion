@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.typemotion.app.model.TimelineLine
+import com.typemotion.app.model.TimelineSfx
+import com.typemotion.app.model.TimelineSticker
 import kotlin.math.roundToLong
 
 /**
@@ -147,6 +149,163 @@ fun TimelineView(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.width(120.dp)
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Timeline rows for placed SFX clips and stickers (Part B / Step 3).
+ *
+ * Same ruler as [TimelineView] (0.12 dp per ms) so the blocks line up
+ * with the script lines above them. Blocks are draggable left/right to
+ * move the clip's start time; tapping one selects it in the editor.
+ * SFX blocks are short (their real clip length); sticker blocks span
+ * their on-screen duration.
+ */
+@Composable
+fun MediaTimelineRows(
+    sfx: List<TimelineSfx>,
+    stickers: List<TimelineSticker>,
+    totalDurationMs: Long,
+    selectedSfxId: String?,
+    selectedStickerId: String?,
+    onSfxSelected: (TimelineSfx) -> Unit,
+    onSfxStartChanged: (TimelineSfx, Long) -> Unit,
+    onStickerSelected: (TimelineSticker) -> Unit,
+    onStickerStartChanged: (TimelineSticker, Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (sfx.isEmpty() && stickers.isEmpty()) return
+    val density = LocalDensity.current
+    val pxPerMs = with(density) { 0.12.dp.toPx() / 1f }
+    val scrollState = rememberScrollState()
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (sfx.isNotEmpty()) {
+            Text(
+                text = "Sounds",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // Leading spacer so blocks start at their startMs.
+                val sorted = sfx.sortedBy { it.startMs }
+                var cursorMs = 0L
+                for (clip in sorted) {
+                    val gapMs = (clip.startMs - cursorMs).coerceAtLeast(0L)
+                    if (gapMs > 0) {
+                        Spacer(modifier = Modifier.width(with(density) { (gapMs * pxPerMs).toDp() }))
+                    }
+                    key(clip.id) {
+                        var dragStartMs by remember(clip.id) { mutableStateOf(clip.startMs) }
+                        val blockWidthDp = with(density) {
+                            (clip.durationMs * pxPerMs).toDp().coerceAtLeast(48.dp)
+                        }
+                        val selected = clip.id == selectedSfxId
+                        Box(
+                            modifier = Modifier
+                                .width(blockWidthDp)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.secondaryContainer
+                                )
+                                .clickable { onSfxSelected(clip) }
+                                .pointerInput(clip.id) {
+                                    detectDragGestures(
+                                        onDragStart = { dragStartMs = clip.startMs },
+                                        onDragEnd = { onSfxStartChanged(clip, dragStartMs) },
+                                        onDragCancel = { dragStartMs = clip.startMs }
+                                    ) { _, dragAmount ->
+                                        val deltaMs = (dragAmount.x / pxPerMs).roundToLong()
+                                        dragStartMs = (dragStartMs + deltaMs)
+                                            .coerceIn(0L, totalDurationMs.coerceAtLeast(0L))
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = "♪ " + clip.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    cursorMs = clip.endMs
+                }
+            }
+        }
+        if (stickers.isNotEmpty()) {
+            Text(
+                text = "Stickers",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val sorted = stickers.sortedBy { it.startMs }
+                var cursorMs = 0L
+                for (sticker in sorted) {
+                    val gapMs = (sticker.startMs - cursorMs).coerceAtLeast(0L)
+                    if (gapMs > 0) {
+                        Spacer(modifier = Modifier.width(with(density) { (gapMs * pxPerMs).toDp() }))
+                    }
+                    key(sticker.id) {
+                        var dragStartMs by remember(sticker.id) { mutableStateOf(sticker.startMs) }
+                        val blockWidthDp = with(density) {
+                            (sticker.durationMs * pxPerMs).toDp().coerceAtLeast(48.dp)
+                        }
+                        val selected = sticker.id == selectedStickerId
+                        Box(
+                            modifier = Modifier
+                                .width(blockWidthDp)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.tertiaryContainer
+                                )
+                                .clickable { onStickerSelected(sticker) }
+                                .pointerInput(sticker.id) {
+                                    detectDragGestures(
+                                        onDragStart = { dragStartMs = sticker.startMs },
+                                        onDragEnd = { onStickerStartChanged(sticker, dragStartMs) },
+                                        onDragCancel = { dragStartMs = sticker.startMs }
+                                    ) { _, dragAmount ->
+                                        val deltaMs = (dragAmount.x / pxPerMs).roundToLong()
+                                        dragStartMs = (dragStartMs + deltaMs)
+                                            .coerceIn(0L, totalDurationMs.coerceAtLeast(0L))
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = "✦ " + sticker.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    cursorMs = sticker.endMs
+                }
             }
         }
     }

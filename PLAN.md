@@ -33,8 +33,8 @@ UI redesign goes LAST. Clone ALL KineCut features first, then change the UI at t
 
 | Part | PLAN.md step | What |
 |---|---|---|
-| A | Step 2 | Core editor: text input → animated typography on 9:16 canvas, font picker, 5 text animations to start, per-line timeline timing, preview player, export MP4 1080×1920 30fps on-device, foreground-service export with progress. |
-| B | Step 3 | SFX browser (two tabs Meme/Safe), stickers browser, sticker entry animations per Step 3 spec, TypeMotion watermark on export. |
+| A | Step 2 | **DONE 3 Dec 2026** — commit 356720d; run 47132761498 SUCCESS; APK `typemotion-debug-apk` 78,679,790 bytes (~75.0 MB). Core editor: text input → animated typography on 9:16 canvas, font picker, 5 text animations to start, per-line timeline timing, preview player, export MP4 1080×1920 30fps on-device, foreground-service export with progress. |
+| B | Step 3 | SFX browser (two tabs Meme/Safe), stickers browser, sticker entry animations per Step 3 spec, TypeMotion watermark on export. **IN PROGRESS — spawned 3 Dec 2026 (Part B agent).** |
 | C | Step 4 | Voices: Gemini TTS (user's own Google AI Studio key, on-device only) + offline voices fallback. |
 | D | Step 5 | Background remover (ML Kit on-device) + effects (GLSL shader set). |
 | E (LAST) | Decision 10 | UI redesign: Liquid Glass, no blue, premium colours, dark+light modes, all fonts/styles bundled. |
@@ -88,21 +88,19 @@ Everything else — UI, screens, flows, features — the reference app's, SAME, 
       `assets/sfx-cc0/` = 37 CC0 MP3s + `MANIFEST.md`. Two sets labelled.
 - [x] This plan written.
 
-### Step 2 — Core editor (NEXT)
-- Text input → animated typography on a 9:16 canvas (1080×1920).
-- Font picker: bundle a starter set from Google Fonts (OFL) incl. Urdu
-  (Noto Nastaliq Urdu, Amiri) + on-demand download catalog (like KineCut's
-  `font_library.json` idea — our own list, not their file).
-- Text animations: pop-in, typewriter, slide, fade, bounce (start with 5).
-- Timeline: per-line timing (words-per-second, like the bean-head kit's
-  3.7 w/s rule).
-- Preview player (Compose + Canvas) + **export to MP4 1080×1920, 30 fps**
-  via MediaCodec/MediaMuxer (no server, on-device like KineCut's native engine).
-- Foreground-service export with progress notification.
-- **No ads, no meme stickers.** Final brand theme (crimson/gold) replaces
-  the Step 1 placeholder theme + icon.
-- **Needs first:** JDK 17 + Android SDK install (Step 1 blocker), then
-  `./gradlew assembleDebug` must pass.
+### Step 2 — Core editor (DONE — Part A, 3 Dec 2026, commit 356720d; GitHub Actions run 47132761498 SUCCESS; APK artifact `typemotion-debug-apk` 78,679,790 bytes ~75.0 MB)
+- [x] Text input → animated typography on a 9:16 canvas (1080×1920).
+- [x] Font picker: all 100 OFL fonts from FontRegistry (Main/Caption/Language + search, live preview).
+- [x] Text animations: pop-in, typewriter, slide, fade, bounce (5 starters, from TextStylePresets).
+- [x] Timeline: per-line timing (~3.7 w/s, min 0.8s/line, 150ms gaps; drag a block to move its start).
+- [x] Preview player (Compose + Canvas) + **export to MP4 1080×1920, 30 fps**
+  via MediaCodec/MediaMuxer (no server, on-device). Shared `AnimationMath.entranceState`
+  engine drives preview + export, so preview = export frame-for-frame.
+- [x] Foreground-service export with progress notification (ExportService; saves to Movies/TypeMotion via MediaStore, then Done/Share).
+- [x] Home/Projects screen replaces Step 1 placeholder (project list, delete, auto-save to SharedPreferences JSON); extensible bottom nav — Sounds (Step 3), Voices (Step 4), Effects (Step 5), AI Agent (Step 6) open labelled "coming in Step N" screens.
+- [x] "TypeMotion" watermark hook drawn on preview + export (draw hook in FrameRenderer; toggle comes in Step 3).
+- Known limits: export is CPU-bound (pure-Kotlin ARGB→YUV, ~1 min for a ~10s clip on a mid-range phone — GPU path is a later optimisation); timeline duration via slider/"Auto duration"/"Re-time all", not edge-drag; no on-device runtime test yet — Ali to smoke-test (new project → type script → play preview → export).
+- Build fixes on the way: `drawIntoCanvas` missing import (diagnosed via Checks API annotations after a temporary workflow diagnostic step, removed after green); FilterChip `@OptIn`; LinearProgressIndicator Float overload; `kotlinx-coroutines-android:1.8.1` added as an explicit dep (matches BOM 2024.09.00).
 
 ### Step 3 — SFX library + stickers + TypeMotion watermark
 - **Stickers: DONE (3 Dec 2026)** — 114 generic animated GIFs in

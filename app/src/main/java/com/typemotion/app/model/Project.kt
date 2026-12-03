@@ -55,16 +55,26 @@ fun defaultDurationMs(text: String): Long {
     return ms.coerceAtLeast(MIN_LINE_DURATION_MS)
 }
 
-/** A whole project: title + ordered script lines. */
+/** A whole project: title + ordered script lines + placed media. */
 data class Project(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
     val lines: List<TimelineLine> = emptyList(),
     val createdAt: Long = System.currentTimeMillis(),
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    /** SFX clips placed on the timeline (Part B / Step 3). */
+    val sfx: List<TimelineSfx> = emptyList(),
+    /** Stickers placed on the canvas + timeline (Part B / Step 3). */
+    val stickers: List<TimelineSticker> = emptyList(),
+    /** "TypeMotion" corner watermark on export — on by default (our brand). */
+    val watermarkEnabled: Boolean = true
 ) {
-    /** Total timeline length (end of the last line, or 0 for an empty project). */
-    val totalDurationMs: Long get() = lines.maxOfOrNull { it.endMs } ?: 0L
+    /** Total timeline length (end of the last line/clip/sticker, or 0). */
+    val totalDurationMs: Long get() = listOf(
+        lines.maxOfOrNull { it.endMs } ?: 0L,
+        sfx.maxOfOrNull { it.endMs } ?: 0L,
+        stickers.maxOfOrNull { it.endMs } ?: 0L
+    ).maxOrNull() ?: 0L
     val isEmpty: Boolean get() = lines.all { it.text.isBlank() }
 }
 

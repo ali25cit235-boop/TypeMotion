@@ -34,6 +34,7 @@ import com.typemotion.app.ui.export.ExportScreen
 import com.typemotion.app.ui.home.HomeScreen
 import com.typemotion.app.ui.navigation.BottomSection
 import com.typemotion.app.ui.navigation.Screen
+import com.typemotion.app.ui.sounds.SoundsScreen
 import com.typemotion.app.ui.theme.ThemeMode
 import com.typemotion.app.ui.theme.TypeMotionTheme
 
@@ -45,9 +46,10 @@ import com.typemotion.app.ui.theme.TypeMotionTheme
  * that home (same counts, same source — not a regression, the real Home
  * replaced the placeholder). Navigation is hand-rolled sealed-class
  * state ([Screen]) with an extensible bottom nav ([BottomSection]):
- * Projects is live; Sounds / Voices / Effects / AI Agent open a
- * labelled "coming in Step N" screen, so later parts slot in with no
- * dead ends and no navigation rewrite.
+ * Projects is live; Sounds is live since Step 3 (SFX + sticker
+ * library); Voices / Effects / AI Agent open a labelled
+ * "coming in Step N" screen, so later parts slot in with no dead ends
+ * and no navigation rewrite.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -148,12 +150,16 @@ class MainActivity : ComponentActivity() {
                                     section = current.section,
                                     onBackToProjects = { screen = Screen.Home }
                                 )
+                                is Screen.Sounds -> SoundsScreen(
+                                    onBackToProjects = { screen = Screen.Home }
+                                )
                             }
                         }
                         // Bottom nav on the top-level sections only —
                         // the editor and export screens are full-screen.
-                        if (screen is Screen.Home || screen is Screen.ComingSoon) {
+                        if (screen is Screen.Home || screen is Screen.ComingSoon || screen is Screen.Sounds) {
                             val currentSection = when (val current = screen) {
+                                is Screen.Sounds -> BottomSection.SOUNDS
                                 is Screen.ComingSoon -> current.section
                                 else -> BottomSection.PROJECTS
                             }
@@ -162,10 +168,10 @@ class MainActivity : ComponentActivity() {
                                     NavigationBarItem(
                                         selected = section == currentSection,
                                         onClick = {
-                                            screen = if (section == BottomSection.PROJECTS) {
-                                                Screen.Home
-                                            } else {
-                                                Screen.ComingSoon(section)
+                                            screen = when (section) {
+                                                BottomSection.PROJECTS -> Screen.Home
+                                                BottomSection.SOUNDS -> Screen.Sounds
+                                                else -> Screen.ComingSoon(section)
                                             }
                                         },
                                         icon = { Text(section.label.first().toString()) },

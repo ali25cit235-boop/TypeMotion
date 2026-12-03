@@ -72,7 +72,9 @@ object VideoExporter {
                     val inputIndex = encoder.dequeueInputBuffer(10_000)
                     if (inputIndex >= 0) {
                         val timeMs = frameIndex * 1000L / EXPORT_FPS
-                        val bitmap = FrameRenderer.renderFrame(context, project, timeMs)
+                        val bitmap = FrameRenderer.renderFrame(
+                            context, project, timeMs, project.watermarkEnabled
+                        )
                         try {
                             val yuv = FrameRenderer.bitmapToYuv420(bitmap, semiPlanar)
                             val inputBuffer = encoder.getInputBuffer(inputIndex)!!
