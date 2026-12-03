@@ -51,6 +51,14 @@ object ProjectRepository {
     }
 
     fun delete(context: Context, projectId: String) {
+        // Delete the project's voice files too, so removed projects
+        // don't leave orphaned WAVs in internal storage.
+        val project = load(context, projectId)
+        if (project != null) {
+            com.typemotion.app.media.VoiceStore.deleteFiles(
+                context, project.voices.map { it.fileName }
+            )
+        }
         persist(context, loadAll(context).filter { it.id != projectId })
     }
 
@@ -110,6 +118,24 @@ object ProjectRepository {
             })
         }
         put("stickers", stickers)
+        // Step 4 voices — missing keys load as empty, so Step 2/3
+        // projects still open cleanly.
+        val voices = JSONArray()
+        for (voice in project.voices) {
+            voices.put(JSONObject().apply {
+                put("id", voice.id)
+                put("fileName", voice.fileName)
+                put("displayName", voice.displayName)
+                put("voiceName", voice.voiceName)
+                put("languageCode", voice.languageCode)
+                put("source", voice.source)
+                put("startMs", voice.startMs)
+                put("durationMs", voice.durationMs)
+                put("volume", voice.volume.toDouble())
+                put("speed", voice.speed.toDouble())
+            })
+        }
+        put("voices", voices)
         put("watermarkEnabled", project.watermarkEnabled)
     }
 
@@ -179,6 +205,27 @@ object ProjectRepository {
                 )
             }
         }
+        val voiceList = ArrayList<TimelineVoice>()
+        val voiceArr = obj.optJSONArray("voices")
+        if (voiceArr != null) {
+            for (i in 0 until voiceArr.length()) {
+                val v = voiceArr.getJSONObject(i)
+                voiceList.add(
+                    TimelineVoice(
+                        id = v.optString("id", ""),
+                        fileName = v.optString("fileName", ""),
+                        displayName = v.optString("displayName", ""),
+                        voiceName = v.optString("voiceName", ""),
+                        languageCode = v.optString("languageCode", "en"),
+                        source = v.optString("source", "gemini"),
+                        startMs = v.optLong("startMs", 0L),
+                        durationMs = v.optLong("durationMs", 0L),
+                        volume = v.optDouble("volume", 1.0).toFloat(),
+                        speed = v.optDouble("speed", 1.0).toFloat()
+                    )
+                )
+            }
+        }
         return Project(
             id = obj.optString("id", ""),
             title = obj.optString("title", "Untitled"),
@@ -187,6 +234,7 @@ object ProjectRepository {
             updatedAt = obj.optLong("updatedAt", 0L),
             sfx = sfxList,
             stickers = stickerList,
+            voices = voiceList,
             watermarkEnabled = obj.optBoolean("watermarkEnabled", true)
         )
     }

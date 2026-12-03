@@ -66,14 +66,17 @@ data class Project(
     val sfx: List<TimelineSfx> = emptyList(),
     /** Stickers placed on the canvas + timeline (Part B / Step 3). */
     val stickers: List<TimelineSticker> = emptyList(),
+    /** Generated voice clips placed on the timeline (Part C / Step 4). */
+    val voices: List<TimelineVoice> = emptyList(),
     /** "TypeMotion" corner watermark on export — on by default (our brand). */
     val watermarkEnabled: Boolean = true
 ) {
-    /** Total timeline length (end of the last line/clip/sticker, or 0). */
+    /** Total timeline length (end of the last line/clip/sticker/voice, or 0). */
     val totalDurationMs: Long get() = listOf(
         lines.maxOfOrNull { it.endMs } ?: 0L,
         sfx.maxOfOrNull { it.endMs } ?: 0L,
-        stickers.maxOfOrNull { it.endMs } ?: 0L
+        stickers.maxOfOrNull { it.endMs } ?: 0L,
+        voices.maxOfOrNull { it.endMs } ?: 0L
     ).maxOrNull() ?: 0L
     val isEmpty: Boolean get() = lines.all { it.text.isBlank() }
 }

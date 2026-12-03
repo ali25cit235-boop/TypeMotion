@@ -7,7 +7,8 @@ package com.typemotion.app.ui.navigation
  * the graph stays explicit. [BottomSection] is the extensible bottom nav:
  * only Projects is built in Step 2; Sounds (Step 3), Voices (Step 4),
  * Effects (Step 5) and the AI agent (Step 6) already have their slots.
- * Sounds is live since Step 3 (SFX + sticker library); the other three
+ * Sounds is live since Step 3 (SFX + sticker library); Voices is live
+ * since Step 4 (Gemini + offline voices); Effects and the AI Agent
  * still open a labelled "coming in Step N" screen instead of a dead end.
  */
 sealed class Screen {
@@ -16,6 +17,8 @@ sealed class Screen {
     data class Export(val projectId: String) : Screen()
     /** Standalone Sounds library (Part B / Step 3) — browse + preview. */
     object Sounds : Screen()
+    /** Standalone Voices screen (Part C / Step 4) — generate + keys. */
+    object Voices : Screen()
     data class ComingSoon(val section: BottomSection) : Screen()
 }
 

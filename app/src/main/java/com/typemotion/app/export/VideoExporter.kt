@@ -31,17 +31,33 @@ object VideoExporter {
     /**
      * Export [project] to [outputFile] (an .mp4 path the caller owns).
      * Returns the file on success.
+     *
+     * Audio (Part C / Step 4): the video is first encoded to a temp
+     * file, then the timeline audio (placed SFX + generated voices) is
+     * mixed to AAC and remuxed with the video into [outputFile]. If
+     * the project has no audio clips, or mixing fails, the video-only
+     * file is returned instead and [onAudioSkipped] explains why —
+     * the export itself never fails just because the audio did.
      */
     fun export(
         context: Context,
         project: Project,
         outputFile: File,
-        onProgress: (Int) -> Unit = {}
+        onProgress: (Int) -> Unit = {},
+        onAudioSkipped: (String) -> Unit = {}
     ): File {
         val totalMs = project.totalDurationMs.coerceAtMost(MAX_PROJECT_DURATION_MS)
         require(totalMs > 0) { "Project has no lines to export" }
         val totalFrames = ((totalMs * EXPORT_FPS) / 1000L).toInt().coerceAtLeast(1)
         val frameDurationUs = 1_000_000L / EXPORT_FPS
+
+        // Video encodes to a temp file first; the audio mixdown + remux
+        // produce the final file (or the temp file is renamed as-is
+        // when there is no audio to mix).
+        val videoTmp = File(
+            outputFile.parentFile,
+            outputFile.name + ".video.tmp.mp4"
+        )
 
         val (encoder, semiPlanar) = createAvcEncoder()
         val format = MediaFormat.createVideoFormat(
@@ -59,7 +75,7 @@ object VideoExporter {
         encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         encoder.start()
 
-        val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val muxer = MediaMuxer(videoTmp.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         var trackIndex = -1
         var muxerStarted = false
         val bufferInfo = MediaCodec.BufferInfo()
@@ -133,6 +149,29 @@ object VideoExporter {
             encoder.release()
             try { if (muxerStarted) muxer.stop() } catch (e: Exception) { /* no samples */ }
             muxer.release()
+        }
+        // Audio mixdown (Part C): mix timeline SFX + voices into the
+        // export. Video-only when there is nothing to mix, or when
+        // mixing fails — never fail the whole export over audio.
+        val clips = AudioMixer.collectClips(context, project)
+        if (clips.isEmpty()) {
+            videoTmp.renameTo(outputFile)
+        } else {
+            try {
+                val aacTmp = File(
+                    outputFile.parentFile,
+                    outputFile.name + ".audio.tmp.m4a"
+                )
+                AudioMixer.mixToAac(context, clips, totalMs, aacTmp)
+                AudioMixer.remuxWithAudio(videoTmp, aacTmp, outputFile)
+                aacTmp.delete()
+                videoTmp.delete()
+            } catch (e: Exception) {
+                onAudioSkipped(e.message ?: "audio mix failed")
+                // The remux may have left a partial file behind.
+                outputFile.delete()
+                videoTmp.renameTo(outputFile)
+            }
         }
         onProgress(100)
         return outputFile

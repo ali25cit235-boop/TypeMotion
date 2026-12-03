@@ -34,8 +34,8 @@ UI redesign goes LAST. Clone ALL KineCut features first, then change the UI at t
 | Part | PLAN.md step | What |
 |---|---|---|
 | A | Step 2 | **DONE 3 Dec 2026** — commit 356720d; run 47132761498 SUCCESS; APK `typemotion-debug-apk` 78,679,790 bytes (~75.0 MB). Core editor: text input → animated typography on 9:16 canvas, font picker, 5 text animations to start, per-line timeline timing, preview player, export MP4 1080×1920 30fps on-device, foreground-service export with progress. |
-| B | Step 3 | SFX browser (two tabs Meme/Safe), stickers browser, sticker entry animations per Step 3 spec, TypeMotion watermark on export. **IN PROGRESS — spawned 3 Dec 2026 (Part B agent).** |
-| C | Step 4 | Voices: Gemini TTS (user's own Google AI Studio key, on-device only) + offline voices fallback. |
+| B | Step 3 | **DONE 3 Dec 2026** — commit 9d8c1bd; run 47135541903 SUCCESS; APK `typemotion-debug-apk` 78,794,973 bytes (~75.1 MB). SFX browser (two tabs Meme/Safe), stickers browser, sticker entry animations per Step 3 spec, TypeMotion watermark on export. ⚠️ Known gap: export is video-only, no audio mixdown yet — carried into Part C. |
+| C | Step 4 | Voices: Gemini TTS (user's own Google AI Studio key, on-device only) + offline voices fallback. **IN PROGRESS — spawned 3 Dec 2026 (Part C agent). Includes audio mixdown into export (SFX + voice), the Part B gap.** |
 | D | Step 5 | Background remover (ML Kit on-device) + effects (GLSL shader set). |
 | E (LAST) | Decision 10 | UI redesign: Liquid Glass, no blue, premium colours, dark+light modes, all fonts/styles bundled. |
 
@@ -102,34 +102,15 @@ Everything else — UI, screens, flows, features — the reference app's, SAME, 
 - Known limits: export is CPU-bound (pure-Kotlin ARGB→YUV, ~1 min for a ~10s clip on a mid-range phone — GPU path is a later optimisation); timeline duration via slider/"Auto duration"/"Re-time all", not edge-drag; no on-device runtime test yet — Ali to smoke-test (new project → type script → play preview → export).
 - Build fixes on the way: `drawIntoCanvas` missing import (diagnosed via Checks API annotations after a temporary workflow diagnostic step, removed after green); FilterChip `@OptIn`; LinearProgressIndicator Float overload; `kotlinx-coroutines-android:1.8.1` added as an explicit dep (matches BOM 2024.09.00).
 
-### Step 3 — SFX library + stickers + TypeMotion watermark
-- **Stickers: DONE (3 Dec 2026)** — 114 generic animated GIFs in
-  `assets/stickers/` + `STICKERS.md` (categories: Impact 5, Effect 27,
-  Reaction 30, Celebration 15, Pointer 19, Text 14, Money 4; 111 transparent).
-  13 copyrighted/celebrity clips from the first pack excluded (listed in
-  STICKERS.md). Giphy content is user/brand uploaded, not CC0 — keep source
-  URLs in STICKERS.md for attribution if ever needed.
-- **Sticker browser (to build):** categories as above; tap to preview, drag /
-  place on the timeline at a timestamp, resize + move freely.
-- **STICKER ANIMATIONS (feature spec — Ali, 3 Dec 2026):** like text/caption
-  animations, every sticker gets an **entry animation**, chosen per sticker
-  in the editor. Options (one per sticker):
-  `slide-from-left`, `slide-from-right`, `slide-from-top`, `slide-from-bottom`,
-  `pop-in`, `fade-in`, `bounce`, `zoom-in`, `spin-in`.
-  Plus **duration/speed control** (0.2–1.5s slider). Default: `pop-in`, 0.4s.
-  The animation runs once on entry; the GIF loops underneath it.
-  Implementation: Compose `Animatable` / `AnimatedVisibility` + `GraphicsLayer`
-  (translationX/Y, scale, alpha, rotation) driven by the chosen entry animation;
-  export bakes the entry animation into the rendered frames (same render path
-  as text animations — one animation engine for text + stickers).
-- In-app SFX browser: two tabs — "Meme" (MyInstants 100, with the copyright
-  warning shown in-app) and "Safe" (CC0 37).
-- Tap to preview, drag/place on the timeline at a timestamp, volume control.
-- **SFX #38 (Hub Intro Sound) is EXCLUDED from the app** — adult-site intro,
-  never ship it. 12 UNCERTAIN sounds ship but flagged "verify before posting".
-- TypeMotion watermark drawn on export (corner, small). Toggle in settings
-  (default ON — it is our brand; Ali decides if it can be turned off).
-- SFX metadata from `sfx-manifest.md` (name, duration, FUNNY/SERIOUS beat tag).
+### Step 3 — SFX library + stickers + TypeMotion watermark (DONE — Part B, 3 Dec 2026, commit 9d8c1bd; GitHub Actions run 47135541903 SUCCESS; APK artifact `typemotion-debug-apk` 78,794,973 bytes ~75.1 MB; +115 KB vs Part A, assets unchanged)
+- [x] SFX browser: two tabs — Meme (99 MyInstants, #38 excluded, copyright warning shown in-app) + Safe (37 CC0). Tap to preview (MediaPlayer), add at playhead, per-clip volume slider. Metadata (name, duration, FUNNY/SERIOUS beat tag) from manifests.
+- [x] Stickers browser: all 114 GIFs in 7 categories (Impact 5, Effect 27, Reaction 30, Celebration 15, Pointer 19, Text 14, Money 4). Static first-frame grid; tap for animated preview; add at playhead; drag on canvas to move, drag timeline block to move in time; size (10–90%) + on-screen duration (1–10s) sliders.
+- [x] Sticker entry animations: exactly the 9 spec options + 0.2–1.5s slider, default pop-in 0.4s. Implemented in the shared `AnimationMath` engine (`stickerEntranceState`, `rotationDegrees` on `EntranceState`); export bakes entry animation into frames via `FrameRenderer.drawSticker` — preview = export. GIF loops underneath.
+- [x] TypeMotion watermark toggle in the editor (default ON), wired to preview + export.
+- [x] Bottom-nav Sounds tab opens the real library (preview-only standalone screen); Voices/Effects/AI Agent slots unchanged for Steps 4–6.
+- Implementation notes: NO Coil added — animated GIF preview/canvas/export all use platform `android.graphics.Movie` (one GIF path, zero new deps; ThreadLocal Movie cache; static-first-frame fallback). No other new deps; no SDK/Gradle install attempted. Step 2 projects load cleanly (new JSON keys default to empty/watermark-on).
+- ⚠️ KNOWN GAP (carried into Part C): **exported MP4 is video-only — no audio mixdown yet.** Placed SFX play during preview playback and their timing/volume are stored on the timeline, but they are NOT mixed into the export. Mixing (MP3 decode → AAC encode → mux) is a Part C prerequisite, since voices are also useless without audio in export.
+- Original spec (kept for reference — implemented above): sticker browser (categories, tap to preview, drag/place on timeline, resize + move freely); sticker entry animations (9 options + 0.2–1.5s slider, default pop-in 0.4s, runs once on entry, GIF loops underneath; Compose Animatable/AnimatedVisibility + GraphicsLayer; export bakes entry animation into frames — one animation engine for text + stickers); SFX browser (Meme/Safe tabs, tap to preview, place on timeline, volume control); SFX #38 EXCLUDED (adult-site intro, never ship); 12 UNCERTAIN sounds flagged "verify before posting"; watermark on export (corner, small), toggle in settings, default ON; SFX metadata from `sfx-manifest.md` (name, duration, FUNNY/SERIOUS beat tag). 13 copyrighted/celebrity clips from the first sticker pack excluded (listed in STICKERS.md). Giphy content is user/brand uploaded, not CC0 — keep source URLs in STICKERS.md for attribution if ever needed.
 
 ### Step 4 — Voices (Gemini + offline)
 - Script-to-Voice: user pastes script → Gemini TTS (user's own Google AI

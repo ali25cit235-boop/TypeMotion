@@ -32,18 +32,24 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.typemotion.app.media.SfxPlayer
+import com.typemotion.app.media.VoicePlayer
+import com.typemotion.app.media.VoiceStore
 import com.typemotion.app.model.DEFAULT_FONT_ID
 import com.typemotion.app.model.DEFAULT_PRESET_ID
+import com.typemotion.app.model.MAX_VOICE_SPEED
+import com.typemotion.app.model.MIN_VOICE_SPEED
 import com.typemotion.app.model.Project
 import com.typemotion.app.model.TimelineLine
 import com.typemotion.app.model.TimelineSfx
 import com.typemotion.app.model.TimelineSticker
+import com.typemotion.app.model.TimelineVoice
 import com.typemotion.app.model.defaultDurationMs
 import com.typemotion.app.model.linesFromScript
 import com.typemotion.app.model.retimeLines
 import com.typemotion.app.ui.fonts.FontRegistry
 import com.typemotion.app.ui.sounds.SfxBrowserSheet
 import com.typemotion.app.ui.sounds.StickerBrowserSheet
+import com.typemotion.app.ui.voices.VoiceBrowserSheet
 import kotlinx.coroutines.delay
 
 /**
@@ -63,6 +69,12 @@ import kotlinx.coroutines.delay
  * timeline block to move it in time. Placed SFX play during preview
  * playback. The watermark toggle (default on) sits above Export.
  *
+ * Step 4 adds: voices (Gemini TTS with the user's own key, or offline
+ * on-device voices) generated from a script and placed at the playhead
+ * like a sound clip — volume + preview speed per clip, drag its
+ * timeline block to move it in time. Placed voices play during preview
+ * playback and are mixed into the exported MP4 (AudioMixer).
+ *
  * The project is saved on every edit, so leaving the editor (or the
  * app being killed) never loses work.
  */
@@ -80,9 +92,11 @@ fun EditorScreen(
     var selectedLineId by remember(project.id) { mutableStateOf<String?>(null) }
     var selectedSfxId by remember(project.id) { mutableStateOf<String?>(null) }
     var selectedStickerId by remember(project.id) { mutableStateOf<String?>(null) }
+    var selectedVoiceId by remember(project.id) { mutableStateOf<String?>(null) }
     var showFontPicker by remember { mutableStateOf(false) }
     var showSfxSheet by remember { mutableStateOf(false) }
     var showStickerSheet by remember { mutableStateOf(false) }
+    var showVoiceSheet by remember { mutableStateOf(false) }
     var timeMs by remember(project.id) { mutableStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
 
@@ -96,6 +110,7 @@ fun EditorScreen(
         ?: project.lines.firstOrNull()
     val selectedSfx = project.sfx.firstOrNull { it.id == selectedSfxId }
     val selectedSticker = project.stickers.firstOrNull { it.id == selectedStickerId }
+    val selectedVoice = project.voices.firstOrNull { it.id == selectedVoiceId }
     val selectedFont = FontRegistry.fontById(selectedLine?.fontId ?: DEFAULT_FONT_ID)
 
     fun updateProject(newProject: Project) {
@@ -126,8 +141,21 @@ fun EditorScreen(
         )
     }
 
-    // Stop any SFX preview when the editor goes away.
-    DisposableEffect(Unit) { onDispose { SfxPlayer.stop() } }
+    fun updateVoice(voiceId: String, transform: (TimelineVoice) -> TimelineVoice) {
+        updateProject(
+            project.copy(voices = project.voices.map {
+                if (it.id == voiceId) transform(it) else it
+            })
+        )
+    }
+
+    // Stop any SFX/voice preview when the editor goes away.
+    DisposableEffect(Unit) {
+        onDispose {
+            SfxPlayer.stop()
+            VoicePlayer.stop()
+        }
+    }
 
     // Preview playback loop.
     LaunchedEffect(isPlaying, project.id) {
@@ -139,6 +167,15 @@ fun EditorScreen(
             for (clip in currentProject.sfx) {
                 if (clip.startMs in (prev + 1)..next) {
                     SfxPlayer.play(context, clip.assetPath, clip.volume)
+                }
+            }
+            // Play any voice clip whose start the playhead just crossed.
+            for (voice in currentProject.voices) {
+                if (voice.startMs in (prev + 1)..next) {
+                    val file = VoiceStore.fileForName(context, voice.fileName)
+                    if (file != null) {
+                        VoicePlayer.play(file, voice.volume, voice.speed)
+                    }
                 }
             }
             if (next >= totalMs && totalMs > 0) {
@@ -261,7 +298,7 @@ fun EditorScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // 2b. Add sounds + stickers at the playhead (Step 3).
+        // 2b. Add sounds + stickers + voices at the playhead (Steps 3–4).
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -274,9 +311,13 @@ fun EditorScreen(
                 onClick = { showStickerSheet = true },
                 modifier = Modifier.weight(1f)
             ) { Text("✦  Add sticker") }
+            OutlinedButton(
+                onClick = { showVoiceSheet = true },
+                modifier = Modifier.weight(1f)
+            ) { Text("🎙  Add voice") }
         }
 
-        // 2c. Selected sound / sticker controls.
+        // 2c. Selected sound / sticker / voice controls.
         if (selectedSfx != null) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
@@ -375,6 +416,73 @@ fun EditorScreen(
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Remove sticker") }
+        }
+        if (selectedVoice != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Selected voice — ${selectedVoice.displayName}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "${selectedVoice.voiceName} · ${selectedVoice.languageCode} · " +
+                    (if (selectedVoice.source == "gemini") "Gemini" else "Offline") +
+                    " · starts at ${selectedVoice.startMs / 1000.0}s, " +
+                    "plays for ${selectedVoice.durationMs / 1000.0}s " +
+                    "(drag its timeline block to move it)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Volume: ${(selectedVoice.volume * 100).toInt()}%",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = selectedVoice.volume,
+                onValueChange = { value ->
+                    updateVoice(selectedVoice.id) { it.copy(volume = value) }
+                },
+                valueRange = 0f..1f,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = "Preview speed: ${"%.1f".format(selectedVoice.speed)}x " +
+                    "(preview only — the export always mixes at 1.0x)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = selectedVoice.speed,
+                onValueChange = { value ->
+                    updateVoice(selectedVoice.id) { it.copy(speed = value) }
+                },
+                valueRange = MIN_VOICE_SPEED..MAX_VOICE_SPEED,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val file = VoiceStore.fileForName(context, selectedVoice.fileName)
+                        if (file != null) {
+                            VoicePlayer.play(file, selectedVoice.volume, selectedVoice.speed)
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("▶  Play voice") }
+                OutlinedButton(
+                    onClick = {
+                        updateProject(
+                            project.copy(voices = project.voices.filter { it.id != selectedVoice.id })
+                        )
+                        selectedVoiceId = null
+                    },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Remove voice") }
+            }
         }
 
         // 3. Per-line list (tap to select).
@@ -530,6 +638,16 @@ fun EditorScreen(
             },
             onStickerStartChanged = { sticker, newStartMs ->
                 updateSticker(sticker.id) { it.copy(startMs = newStartMs) }
+            },
+            voices = project.voices,
+            selectedVoiceId = selectedVoice?.id,
+            onVoiceSelected = { voice ->
+                selectedVoiceId = voice.id
+                timeMs = voice.startMs
+                isPlaying = false
+            },
+            onVoiceStartChanged = { voice, newStartMs ->
+                updateVoice(voice.id) { it.copy(startMs = newStartMs) }
             }
         )
 
@@ -562,7 +680,8 @@ fun EditorScreen(
         Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = "Export: MP4 1080×1920 @ 30 fps, saved to your gallery. " +
-                "Sounds play in the preview; voices arrive in Step 4.",
+                "Sounds and voices play in the preview and are mixed into " +
+                "the exported video.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -609,6 +728,27 @@ fun EditorScreen(
                 selectedStickerId = sticker.id
             },
             onDismiss = { showStickerSheet = false }
+        )
+    }
+    if (showVoiceSheet) {
+        VoiceBrowserSheet(
+            initialScript = scriptText,
+            playheadMs = timeMs,
+            onAddVoice = { saved, atMs, volume ->
+                val voice = TimelineVoice(
+                    fileName = saved.fileName,
+                    displayName = saved.displayName,
+                    voiceName = saved.voiceName,
+                    languageCode = saved.languageCode,
+                    source = saved.source.name.lowercase(),
+                    startMs = atMs,
+                    durationMs = saved.durationMs,
+                    volume = volume
+                )
+                updateProject(project.copy(voices = project.voices + voice))
+                selectedVoiceId = voice.id
+            },
+            onDismiss = { showVoiceSheet = false }
         )
     }
 }

@@ -85,14 +85,27 @@ class ExportService : Service() {
                 val fileName = "TypeMotion_${project.title.filter { it.isLetterOrDigit() }.take(24).ifEmpty { "video" }}_${System.currentTimeMillis()}.mp4"
                 val tmpFile = File(cacheDir, fileName)
                 ExportStateHolder.update(ExportState.Running(0))
-                VideoExporter.export(applicationContext, project, tmpFile) { progress ->
-                    ExportStateHolder.update(ExportState.Running(progress))
-                    updateNotification(progress)
-                }
+                var audioWarning: String? = null
+                VideoExporter.export(
+                    applicationContext, project, tmpFile,
+                    onProgress = { progress ->
+                        ExportStateHolder.update(ExportState.Running(progress))
+                        updateNotification(progress)
+                    },
+                    onAudioSkipped = { reason -> audioWarning = reason }
+                )
                 val uri = saveToGallery(tmpFile, fileName)
                 tmpFile.delete()
                 ExportStateHolder.update(ExportState.Done(uri, fileName))
-                showNotification("Export Complete!", "Your video is saved in your gallery.")
+                // If the audio mix was skipped, say so plainly — the
+                // video is fine, but it has no sound in it.
+                val doneText = if (audioWarning != null) {
+                    "Your video is saved in your gallery — without sound " +
+                        "(audio mix failed: $audioWarning)."
+                } else {
+                    "Your video is saved in your gallery."
+                }
+                showNotification("Export Complete!", doneText)
             } catch (e: Exception) {
                 ExportStateHolder.update(
                     ExportState.Failed(e.message ?: "Export failed")

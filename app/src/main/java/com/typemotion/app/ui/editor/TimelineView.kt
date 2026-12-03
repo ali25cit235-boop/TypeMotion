@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.typemotion.app.model.TimelineLine
 import com.typemotion.app.model.TimelineSfx
 import com.typemotion.app.model.TimelineSticker
+import com.typemotion.app.model.TimelineVoice
 import kotlin.math.roundToLong
 
 /**
@@ -155,13 +156,14 @@ fun TimelineView(
 }
 
 /**
- * Timeline rows for placed SFX clips and stickers (Part B / Step 3).
+ * Timeline rows for placed SFX clips, stickers and voices (Part B /
+ * Step 3 + Part C / Step 4).
  *
  * Same ruler as [TimelineView] (0.12 dp per ms) so the blocks line up
  * with the script lines above them. Blocks are draggable left/right to
  * move the clip's start time; tapping one selects it in the editor.
  * SFX blocks are short (their real clip length); sticker blocks span
- * their on-screen duration.
+ * their on-screen duration; voice blocks span the clip length.
  */
 @Composable
 fun MediaTimelineRows(
@@ -174,9 +176,13 @@ fun MediaTimelineRows(
     onSfxStartChanged: (TimelineSfx, Long) -> Unit,
     onStickerSelected: (TimelineSticker) -> Unit,
     onStickerStartChanged: (TimelineSticker, Long) -> Unit,
+    voices: List<TimelineVoice> = emptyList(),
+    selectedVoiceId: String? = null,
+    onVoiceSelected: (TimelineVoice) -> Unit = {},
+    onVoiceStartChanged: (TimelineVoice, Long) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
-    if (sfx.isEmpty() && stickers.isEmpty()) return
+    if (sfx.isEmpty() && stickers.isEmpty() && voices.isEmpty()) return
     val density = LocalDensity.current
     val pxPerMs = with(density) { 0.12.dp.toPx() / 1f }
     val scrollState = rememberScrollState()
@@ -305,6 +311,69 @@ fun MediaTimelineRows(
                         }
                     }
                     cursorMs = sticker.endMs
+                }
+            }
+        }
+        if (voices.isNotEmpty()) {
+            Text(
+                text = "Voices",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val sorted = voices.sortedBy { it.startMs }
+                var cursorMs = 0L
+                for (voice in sorted) {
+                    val gapMs = (voice.startMs - cursorMs).coerceAtLeast(0L)
+                    if (gapMs > 0) {
+                        Spacer(modifier = Modifier.width(with(density) { (gapMs * pxPerMs).toDp() }))
+                    }
+                    key(voice.id) {
+                        var dragStartMs by remember(voice.id) { mutableStateOf(voice.startMs) }
+                        val blockWidthDp = with(density) {
+                            (voice.durationMs * pxPerMs).toDp().coerceAtLeast(48.dp)
+                        }
+                        val selected = voice.id == selectedVoiceId
+                        Box(
+                            modifier = Modifier
+                                .width(blockWidthDp)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.primaryContainer
+                                )
+                                .clickable { onVoiceSelected(voice) }
+                                .pointerInput(voice.id) {
+                                    detectDragGestures(
+                                        onDragStart = { dragStartMs = voice.startMs },
+                                        onDragEnd = { onVoiceStartChanged(voice, dragStartMs) },
+                                        onDragCancel = { dragStartMs = voice.startMs }
+                                    ) { _, dragAmount ->
+                                        val deltaMs = (dragAmount.x / pxPerMs).roundToLong()
+                                        dragStartMs = (dragStartMs + deltaMs)
+                                            .coerceIn(0L, totalDurationMs.coerceAtLeast(0L))
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = "🎙 " + voice.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    cursorMs = voice.endMs
                 }
             }
         }
