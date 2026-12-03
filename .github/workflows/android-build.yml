@@ -20,7 +20,25 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: |
+          gradle assembleDebug 2>&1 | tee build-output.log
+          test ${PIPESTATUS[0]} -eq 0
+      # Diagnostic (added 3 Dec 2026 — Part A build failed twice with no
+      # readable log: the logs API needs admin rights). On failure, the
+      # Kotlin error lines become ::error:: annotations, which ARE readable
+      # unauthenticated via the Checks API. Remove once the build is green.
+      - name: Surface compile errors
+        if: failure()
+        run: |
+          grep -E '^e: ' build-output.log | head -n 40 | while IFS= read -r line; do
+            esc=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r/%0D/g')
+            echo "::error::$esc"
+          done
+          echo "::error::--- build tail ---"
+          tail -n 25 build-output.log | while IFS= read -r line; do
+            esc=$(printf '%s' "$line" | sed -e 's/%/%25/g' -e 's/\r/%0D/g')
+            echo "::error::$esc"
+          done
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
