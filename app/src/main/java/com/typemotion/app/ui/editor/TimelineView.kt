@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.typemotion.app.model.TimelineEmoji
+import com.typemotion.app.model.TimelineFlightMap
 import com.typemotion.app.model.TimelineLine
 import com.typemotion.app.model.TimelineSfx
 import com.typemotion.app.model.TimelineSticker
@@ -157,7 +159,7 @@ fun TimelineView(
 
 /**
  * Timeline rows for placed SFX clips, stickers and voices (Part B /
- * Step 3 + Part C / Step 4).
+ * Step 3 + Part C / Step 4) and flight maps + emoji (Part D / Step 5).
  *
  * Same ruler as [TimelineView] (0.12 dp per ms) so the blocks line up
  * with the script lines above them. Blocks are draggable left/right to
@@ -180,9 +182,19 @@ fun MediaTimelineRows(
     selectedVoiceId: String? = null,
     onVoiceSelected: (TimelineVoice) -> Unit = {},
     onVoiceStartChanged: (TimelineVoice, Long) -> Unit = { _, _ -> },
+    flightMaps: List<TimelineFlightMap> = emptyList(),
+    selectedFlightMapId: String? = null,
+    onFlightMapSelected: (TimelineFlightMap) -> Unit = {},
+    onFlightMapStartChanged: (TimelineFlightMap, Long) -> Unit = { _, _ -> },
+    emojis: List<TimelineEmoji> = emptyList(),
+    selectedEmojiId: String? = null,
+    onEmojiSelected: (TimelineEmoji) -> Unit = {},
+    onEmojiStartChanged: (TimelineEmoji, Long) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
-    if (sfx.isEmpty() && stickers.isEmpty() && voices.isEmpty()) return
+    if (sfx.isEmpty() && stickers.isEmpty() && voices.isEmpty() &&
+        flightMaps.isEmpty() && emojis.isEmpty()
+    ) return
     val density = LocalDensity.current
     val pxPerMs = with(density) { 0.12.dp.toPx() / 1f }
     val scrollState = rememberScrollState()
@@ -374,6 +386,132 @@ fun MediaTimelineRows(
                         }
                     }
                     cursorMs = voice.endMs
+                }
+            }
+        }
+        if (flightMaps.isNotEmpty()) {
+            Text(
+                text = "Flight maps",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val sorted = flightMaps.sortedBy { it.startMs }
+                var cursorMs = 0L
+                for (map in sorted) {
+                    val gapMs = (map.startMs - cursorMs).coerceAtLeast(0L)
+                    if (gapMs > 0) {
+                        Spacer(modifier = Modifier.width(with(density) { (gapMs * pxPerMs).toDp() }))
+                    }
+                    key(map.id) {
+                        var dragStartMs by remember(map.id) { mutableStateOf(map.startMs) }
+                        val blockWidthDp = with(density) {
+                            (map.durationMs * pxPerMs).toDp().coerceAtLeast(48.dp)
+                        }
+                        val selected = map.id == selectedFlightMapId
+                        Box(
+                            modifier = Modifier
+                                .width(blockWidthDp)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.secondaryContainer
+                                )
+                                .clickable { onFlightMapSelected(map) }
+                                .pointerInput(map.id) {
+                                    detectDragGestures(
+                                        onDragStart = { dragStartMs = map.startMs },
+                                        onDragEnd = { onFlightMapStartChanged(map, dragStartMs) },
+                                        onDragCancel = { dragStartMs = map.startMs }
+                                    ) { _, dragAmount ->
+                                        val deltaMs = (dragAmount.x / pxPerMs).roundToLong()
+                                        dragStartMs = (dragStartMs + deltaMs)
+                                            .coerceIn(0L, totalDurationMs.coerceAtLeast(0L))
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = "✈ ${map.fromLabel} → ${map.toLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    cursorMs = map.endMs
+                }
+            }
+        }
+        if (emojis.isNotEmpty()) {
+            Text(
+                text = "Emoji",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState)
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val sorted = emojis.sortedBy { it.startMs }
+                var cursorMs = 0L
+                for (emoji in sorted) {
+                    val gapMs = (emoji.startMs - cursorMs).coerceAtLeast(0L)
+                    if (gapMs > 0) {
+                        Spacer(modifier = Modifier.width(with(density) { (gapMs * pxPerMs).toDp() }))
+                    }
+                    key(emoji.id) {
+                        var dragStartMs by remember(emoji.id) { mutableStateOf(emoji.startMs) }
+                        val blockWidthDp = with(density) {
+                            (emoji.durationMs * pxPerMs).toDp().coerceAtLeast(48.dp)
+                        }
+                        val selected = emoji.id == selectedEmojiId
+                        Box(
+                            modifier = Modifier
+                                .width(blockWidthDp)
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (selected) MaterialTheme.colorScheme.tertiary
+                                    else MaterialTheme.colorScheme.tertiaryContainer
+                                )
+                                .clickable { onEmojiSelected(emoji) }
+                                .pointerInput(emoji.id) {
+                                    detectDragGestures(
+                                        onDragStart = { dragStartMs = emoji.startMs },
+                                        onDragEnd = { onEmojiStartChanged(emoji, dragStartMs) },
+                                        onDragCancel = { dragStartMs = emoji.startMs }
+                                    ) { _, dragAmount ->
+                                        val deltaMs = (dragAmount.x / pxPerMs).roundToLong()
+                                        dragStartMs = (dragStartMs + deltaMs)
+                                            .coerceIn(0L, totalDurationMs.coerceAtLeast(0L))
+                                    }
+                                }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Text(
+                                text = "${emoji.emoji} ${emoji.displayName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    cursorMs = emoji.endMs
                 }
             }
         }

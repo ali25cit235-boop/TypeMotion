@@ -11,7 +11,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Network: Gemini voices (Step 4) + on-demand Google Fonts (Step 2) -->
+    <!-- Network: Gemini voices (Step 4) + on-demand Google Fonts (Step 2)
+         + ML Kit selfie-segmentation model download, first use (Step 5) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 

@@ -55,6 +55,13 @@ dependencies {
     // loop uses delay(). Version matches Compose BOM 2024.09.00's
     // kotlinx-coroutines 1.8.1.
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    // ML Kit selfie segmentation (Part D / Step 5 — background remover).
+    // Documented Google route (developers.google.com/ml-kit/vision/
+    // selfie-segmentation/android), latest version 16.0.0-beta6: the
+    // TFLite model is downloaded from Google on first use, NOT copied
+    // from the reference APK. On-device, no image leaves the phone.
+    // Only used for ONE still photo at pick time — never per video frame.
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")

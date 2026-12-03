@@ -8,8 +8,10 @@ package com.typemotion.app.ui.navigation
  * only Projects is built in Step 2; Sounds (Step 3), Voices (Step 4),
  * Effects (Step 5) and the AI agent (Step 6) already have their slots.
  * Sounds is live since Step 3 (SFX + sticker library); Voices is live
- * since Step 4 (Gemini + offline voices); Effects and the AI Agent
- * still open a labelled "coming in Step N" screen instead of a dead end.
+ * since Step 4 (Gemini + offline voices); Effects is live since Step 5
+ * (colour effects, background remover, flight map, emoji); only the
+ * AI Agent still opens a labelled "coming in Step N" screen instead
+ * of a dead end.
  */
 sealed class Screen {
     object Home : Screen()
@@ -19,6 +21,9 @@ sealed class Screen {
     object Sounds : Screen()
     /** Standalone Voices screen (Part C / Step 4) — generate + keys. */
     object Voices : Screen()
+    /** Standalone Effects screen (Part D / Step 5) — browse + explain;
+     *  applying an effect happens inside a project editor. */
+    object Effects : Screen()
     data class ComingSoon(val section: BottomSection) : Screen()
 }
 

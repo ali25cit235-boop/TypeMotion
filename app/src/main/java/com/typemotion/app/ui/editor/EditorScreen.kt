@@ -39,6 +39,8 @@ import com.typemotion.app.model.DEFAULT_PRESET_ID
 import com.typemotion.app.model.MAX_VOICE_SPEED
 import com.typemotion.app.model.MIN_VOICE_SPEED
 import com.typemotion.app.model.Project
+import com.typemotion.app.model.TimelineEmoji
+import com.typemotion.app.model.TimelineFlightMap
 import com.typemotion.app.model.TimelineLine
 import com.typemotion.app.model.TimelineSfx
 import com.typemotion.app.model.TimelineSticker
@@ -46,6 +48,7 @@ import com.typemotion.app.model.TimelineVoice
 import com.typemotion.app.model.defaultDurationMs
 import com.typemotion.app.model.linesFromScript
 import com.typemotion.app.model.retimeLines
+import com.typemotion.app.ui.effects.EffectsBrowserSheet
 import com.typemotion.app.ui.fonts.FontRegistry
 import com.typemotion.app.ui.sounds.SfxBrowserSheet
 import com.typemotion.app.ui.sounds.StickerBrowserSheet
@@ -75,6 +78,13 @@ import kotlinx.coroutines.delay
  * timeline block to move it in time. Placed voices play during preview
  * playback and are mixed into the exported MP4 (AudioMixer).
  *
+ * Step 5 adds: effects — a colour effect for the whole video
+ * (preset + brightness / contrast / colour / vignette sliders), a
+ * background photo layer with on-device background removal, Flight
+ * Map overlays and emoji accents, all placed at the playhead from the
+ * Effects sheet and rendered in preview and export by the same
+ * FrameRenderer path.
+ *
  * The project is saved on every edit, so leaving the editor (or the
  * app being killed) never loses work.
  */
@@ -93,10 +103,13 @@ fun EditorScreen(
     var selectedSfxId by remember(project.id) { mutableStateOf<String?>(null) }
     var selectedStickerId by remember(project.id) { mutableStateOf<String?>(null) }
     var selectedVoiceId by remember(project.id) { mutableStateOf<String?>(null) }
+    var selectedFlightMapId by remember(project.id) { mutableStateOf<String?>(null) }
+    var selectedEmojiId by remember(project.id) { mutableStateOf<String?>(null) }
     var showFontPicker by remember { mutableStateOf(false) }
     var showSfxSheet by remember { mutableStateOf(false) }
     var showStickerSheet by remember { mutableStateOf(false) }
     var showVoiceSheet by remember { mutableStateOf(false) }
+    var showEffectsSheet by remember { mutableStateOf(false) }
     var timeMs by remember(project.id) { mutableStateOf(0L) }
     var isPlaying by remember { mutableStateOf(false) }
 
@@ -111,6 +124,8 @@ fun EditorScreen(
     val selectedSfx = project.sfx.firstOrNull { it.id == selectedSfxId }
     val selectedSticker = project.stickers.firstOrNull { it.id == selectedStickerId }
     val selectedVoice = project.voices.firstOrNull { it.id == selectedVoiceId }
+    val selectedFlightMap = project.flightMaps.firstOrNull { it.id == selectedFlightMapId }
+    val selectedEmoji = project.emojis.firstOrNull { it.id == selectedEmojiId }
     val selectedFont = FontRegistry.fontById(selectedLine?.fontId ?: DEFAULT_FONT_ID)
 
     fun updateProject(newProject: Project) {
@@ -145,6 +160,22 @@ fun EditorScreen(
         updateProject(
             project.copy(voices = project.voices.map {
                 if (it.id == voiceId) transform(it) else it
+            })
+        )
+    }
+
+    fun updateFlightMap(mapId: String, transform: (TimelineFlightMap) -> TimelineFlightMap) {
+        updateProject(
+            project.copy(flightMaps = project.flightMaps.map {
+                if (it.id == mapId) transform(it) else it
+            })
+        )
+    }
+
+    fun updateEmoji(emojiId: String, transform: (TimelineEmoji) -> TimelineEmoji) {
+        updateProject(
+            project.copy(emojis = project.emojis.map {
+                if (it.id == emojiId) transform(it) else it
             })
         )
     }
@@ -265,6 +296,14 @@ fun EditorScreen(
             selectedSticker = selectedSticker,
             onStickerMoved = { sticker, xFrac, yFrac ->
                 updateSticker(sticker.id) { it.copy(xFrac = xFrac, yFrac = yFrac) }
+            },
+            selectedFlightMap = selectedFlightMap,
+            onFlightMapMoved = { map, xFrac, yFrac ->
+                updateFlightMap(map.id) { it.copy(xFrac = xFrac, yFrac = yFrac) }
+            },
+            selectedEmoji = selectedEmoji,
+            onEmojiMoved = { emoji, xFrac, yFrac ->
+                updateEmoji(emoji.id) { it.copy(xFrac = xFrac, yFrac = yFrac) }
             }
         )
         Row(
@@ -315,6 +354,21 @@ fun EditorScreen(
                 onClick = { showVoiceSheet = true },
                 modifier = Modifier.weight(1f)
             ) { Text("🎙  Add voice") }
+        }
+
+        // 2c. Effects (Step 5): colour effect, background remover,
+        // flight map, emoji — one sheet, four tabs.
+        OutlinedButton(
+            onClick = { showEffectsSheet = true },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                "🎬  Effects" +
+                    (if (!project.effect.isIdentity) " — ${project.effect.effect.label}" else "") +
+                    (if (project.background != null) " · background ✓" else "") +
+                    (if (project.flightMaps.isNotEmpty()) " · ✈ ${project.flightMaps.size}" else "") +
+                    (if (project.emojis.isNotEmpty()) " · ${project.emojis.size} emoji" else "")
+            )
         }
 
         // 2c. Selected sound / sticker / voice controls.
@@ -485,6 +539,111 @@ fun EditorScreen(
             }
         }
 
+        if (selectedFlightMap != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Selected flight map — ${selectedFlightMap.fromLabel} → ${selectedFlightMap.toLabel}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Starts at ${selectedFlightMap.startMs / 1000.0}s · " +
+                    "drag it on the canvas to move it, drag its timeline " +
+                    "block to move it in time",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Size: ${(selectedFlightMap.sizeFrac * 100).toInt()}% of canvas width",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = selectedFlightMap.sizeFrac,
+                onValueChange = { value ->
+                    updateFlightMap(selectedFlightMap.id) { it.copy(sizeFrac = value) }
+                },
+                valueRange = 0.3f..0.95f,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = "On screen for: ${selectedFlightMap.durationMs / 1000.0}s",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = selectedFlightMap.durationMs.toFloat(),
+                onValueChange = { value ->
+                    updateFlightMap(selectedFlightMap.id) {
+                        it.copy(durationMs = value.toLong().coerceIn(1000L, 10_000L))
+                    }
+                },
+                valueRange = 1000f..10_000f,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(
+                onClick = {
+                    updateProject(
+                        project.copy(flightMaps = project.flightMaps.filter { it.id != selectedFlightMap.id })
+                    )
+                    selectedFlightMapId = null
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Remove flight map") }
+        }
+        if (selectedEmoji != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Selected emoji — ${selectedEmoji.emoji} ${selectedEmoji.displayName}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Starts at ${selectedEmoji.startMs / 1000.0}s · " +
+                    "drag it on the canvas to move it, drag its timeline " +
+                    "block to move it in time",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Size: ${(selectedEmoji.sizeFrac * 100).toInt()}% of canvas width",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = selectedEmoji.sizeFrac,
+                onValueChange = { value ->
+                    updateEmoji(selectedEmoji.id) { it.copy(sizeFrac = value) }
+                },
+                valueRange = 0.1f..0.9f,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                text = "On screen for: ${selectedEmoji.durationMs / 1000.0}s",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Slider(
+                value = selectedEmoji.durationMs.toFloat(),
+                onValueChange = { value ->
+                    updateEmoji(selectedEmoji.id) {
+                        it.copy(durationMs = value.toLong().coerceIn(1000L, 10_000L))
+                    }
+                },
+                valueRange = 1000f..10_000f,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(
+                onClick = {
+                    updateProject(
+                        project.copy(emojis = project.emojis.filter { it.id != selectedEmoji.id })
+                    )
+                    selectedEmojiId = null
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Remove emoji") }
+        }
+
         // 3. Per-line list (tap to select).
         if (project.lines.isNotEmpty()) {
             Text(
@@ -648,6 +807,26 @@ fun EditorScreen(
             },
             onVoiceStartChanged = { voice, newStartMs ->
                 updateVoice(voice.id) { it.copy(startMs = newStartMs) }
+            },
+            flightMaps = project.flightMaps,
+            selectedFlightMapId = selectedFlightMap?.id,
+            onFlightMapSelected = { map ->
+                selectedFlightMapId = map.id
+                timeMs = map.startMs
+                isPlaying = false
+            },
+            onFlightMapStartChanged = { map, newStartMs ->
+                updateFlightMap(map.id) { it.copy(startMs = newStartMs) }
+            },
+            emojis = project.emojis,
+            selectedEmojiId = selectedEmoji?.id,
+            onEmojiSelected = { emoji ->
+                selectedEmojiId = emoji.id
+                timeMs = emoji.startMs
+                isPlaying = false
+            },
+            onEmojiStartChanged = { emoji, newStartMs ->
+                updateEmoji(emoji.id) { it.copy(startMs = newStartMs) }
             }
         )
 
@@ -681,7 +860,9 @@ fun EditorScreen(
         Text(
             text = "Export: MP4 1080×1920 @ 30 fps, saved to your gallery. " +
                 "Sounds and voices play in the preview and are mixed into " +
-                "the exported video.",
+                "the exported video. Colour effects, the background photo, " +
+                "flight maps and emoji are baked into the exported video " +
+                "exactly as the preview shows them.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -728,6 +909,25 @@ fun EditorScreen(
                 selectedStickerId = sticker.id
             },
             onDismiss = { showStickerSheet = false }
+        )
+    }
+    if (showEffectsSheet) {
+        EffectsBrowserSheet(
+            project = project,
+            playheadMs = timeMs,
+            onProjectChange = { updated ->
+                updateProject(updated)
+                // Select anything just added so its controls appear.
+                val newMap = updated.flightMaps.firstOrNull {
+                    it.id !in project.flightMaps.map { old -> old.id }
+                }
+                if (newMap != null) selectedFlightMapId = newMap.id
+                val newEmoji = updated.emojis.firstOrNull {
+                    it.id !in project.emojis.map { old -> old.id }
+                }
+                if (newEmoji != null) selectedEmojiId = newEmoji.id
+            },
+            onDismiss = { showEffectsSheet = false }
         )
     }
     if (showVoiceSheet) {

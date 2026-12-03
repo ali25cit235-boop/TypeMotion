@@ -69,14 +69,25 @@ data class Project(
     /** Generated voice clips placed on the timeline (Part C / Step 4). */
     val voices: List<TimelineVoice> = emptyList(),
     /** "TypeMotion" corner watermark on export — on by default (our brand). */
-    val watermarkEnabled: Boolean = true
+    val watermarkEnabled: Boolean = true,
+    /** Colour effect for the whole video (Part D / Step 5). */
+    val effect: ProjectEffect = ProjectEffect(),
+    /** Background photo layer behind the typography (Part D / Step 5),
+     * or null when the video uses the plain dark canvas. */
+    val background: TimelineBackground? = null,
+    /** Flight Map VFX overlays on the canvas + timeline (Part D). */
+    val flightMaps: List<TimelineFlightMap> = emptyList(),
+    /** Emoji accents on the canvas + timeline (Part D). */
+    val emojis: List<TimelineEmoji> = emptyList()
 ) {
     /** Total timeline length (end of the last line/clip/sticker/voice, or 0). */
     val totalDurationMs: Long get() = listOf(
         lines.maxOfOrNull { it.endMs } ?: 0L,
         sfx.maxOfOrNull { it.endMs } ?: 0L,
         stickers.maxOfOrNull { it.endMs } ?: 0L,
-        voices.maxOfOrNull { it.endMs } ?: 0L
+        voices.maxOfOrNull { it.endMs } ?: 0L,
+        flightMaps.maxOfOrNull { it.endMs } ?: 0L,
+        emojis.maxOfOrNull { it.endMs } ?: 0L
     ).maxOrNull() ?: 0L
     val isEmpty: Boolean get() = lines.all { it.text.isBlank() }
 }

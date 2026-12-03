@@ -30,6 +30,7 @@ import com.typemotion.app.export.ExportStateHolder
 import com.typemotion.app.model.Project
 import com.typemotion.app.model.ProjectRepository
 import com.typemotion.app.ui.editor.EditorScreen
+import com.typemotion.app.ui.effects.EffectsScreen
 import com.typemotion.app.ui.export.ExportScreen
 import com.typemotion.app.ui.home.HomeScreen
 import com.typemotion.app.ui.navigation.BottomSection
@@ -49,7 +50,8 @@ import com.typemotion.app.ui.theme.TypeMotionTheme
  * state ([Screen]) with an extensible bottom nav ([BottomSection]):
  * Projects is live; Sounds is live since Step 3 (SFX + sticker
  * library); Voices is live since Step 4 (Gemini + offline voices);
- * Effects / AI Agent open a labelled
+ * Effects is live since Step 5 (colour effects, background remover,
+ * flight map, emoji); the AI Agent opens a labelled
  * "coming in Step N" screen, so later parts slot in with no dead ends
  * and no navigation rewrite.
  */
@@ -158,14 +160,18 @@ class MainActivity : ComponentActivity() {
                                 is Screen.Voices -> VoicesScreen(
                                     onBackToProjects = { screen = Screen.Home }
                                 )
+                                is Screen.Effects -> EffectsScreen(
+                                    onBackToProjects = { screen = Screen.Home }
+                                )
                             }
                         }
                         // Bottom nav on the top-level sections only —
                         // the editor and export screens are full-screen.
-                        if (screen is Screen.Home || screen is Screen.ComingSoon || screen is Screen.Sounds || screen is Screen.Voices) {
+                        if (screen is Screen.Home || screen is Screen.ComingSoon || screen is Screen.Sounds || screen is Screen.Voices || screen is Screen.Effects) {
                             val currentSection = when (val current = screen) {
                                 is Screen.Sounds -> BottomSection.SOUNDS
                                 is Screen.Voices -> BottomSection.VOICES
+                                is Screen.Effects -> BottomSection.EFFECTS
                                 is Screen.ComingSoon -> current.section
                                 else -> BottomSection.PROJECTS
                             }
@@ -178,6 +184,7 @@ class MainActivity : ComponentActivity() {
                                                 BottomSection.PROJECTS -> Screen.Home
                                                 BottomSection.SOUNDS -> Screen.Sounds
                                                 BottomSection.VOICES -> Screen.Voices
+                                                BottomSection.EFFECTS -> Screen.Effects
                                                 else -> Screen.ComingSoon(section)
                                             }
                                         },

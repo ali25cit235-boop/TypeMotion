@@ -92,3 +92,101 @@ data class TimelineVoice(
 ) {
     val endMs: Long get() = startMs + durationMs
 }
+
+/**
+ * Background layer (Part D / Step 5): a photo picked from the gallery
+ * that sits BEHIND the typography for the whole video (or until it is
+ * removed). Only file NAMES are stored here — the image files live in
+ * the app's internal backgrounds dir ([BackgroundStore]), never a
+ * full path, so a project still loads if storage moves.
+ *
+ * Background removal: ML Kit selfie segmentation (see
+ * [com.typemotion.app.media.BackgroundRemover]) runs ONCE when the
+ * photo is picked and saves a transparent cutout PNG
+ * ([cutoutFileName]) plus a blurred copy of the photo
+ * ([blurredFileName]). The render path only ever draws stored files,
+ * never segments per frame.
+ */
+enum class BackgroundMode {
+    /** Solid colour behind the cut-out subject. */
+    SOLID,
+    /** Blurred copy of the photo behind the cut-out subject. */
+    BLUR,
+    /** The photo as-is, full-bleed (also the fallback when the
+     *  subject could not be segmented — see [BackgroundRemover]). */
+    ORIGINAL
+}
+
+data class TimelineBackground(
+    /** File name of the original photo in the backgrounds dir. */
+    val originalFileName: String,
+    val displayName: String,
+    /** True when a segmented cutout PNG exists ([cutoutFileName]). */
+    val segmented: Boolean = false,
+    /** Transparent cutout PNG (subject only), or null if not segmented. */
+    val cutoutFileName: String? = null,
+    /** Blurred copy of the photo (for BLUR mode), or null. */
+    val blurredFileName: String? = null,
+    /** How the background behind the subject is replaced. */
+    val mode: BackgroundMode = BackgroundMode.SOLID,
+    /** Solid-colour replacement (ARGB int) for SOLID mode. */
+    val colorArgb: Int = 0xFF1E3A5F.toInt()
+)
+
+/** Default on-screen time for a newly placed flight-map overlay. */
+const val DEFAULT_FLIGHT_MAP_DURATION_MS = 5000L
+
+/**
+ * Flight Map VFX (Part D / Step 5): an animated map overlay —
+ * stylised map + animated route line + plane marker — drawn by OUR
+ * OWN canvas code ([com.typemotion.app.export.FrameRenderer]).
+ * NOT the reference app's map bins (countries.bin / map_far.bin /
+ * map_near.bin / places.bin): no map data was copied, the map is a
+ * drawn dotted-grid + abstract land shapes. Placeable on the timeline
+ * like a sticker (start / duration, centre position, width).
+ */
+data class TimelineFlightMap(
+    val id: String = UUID.randomUUID().toString(),
+    val fromLabel: String = "Home",
+    val toLabel: String = "Destination",
+    /** Start time on the timeline, milliseconds from 0. */
+    val startMs: Long,
+    /** On-screen duration in milliseconds. */
+    val durationMs: Long = DEFAULT_FLIGHT_MAP_DURATION_MS,
+    /** Centre position as a fraction of the canvas width/height (0..1). */
+    val xFrac: Float = 0.5f,
+    val yFrac: Float = 0.5f,
+    /** Panel width as a fraction of the canvas width (0.3..0.95). */
+    val sizeFrac: Float = 0.8f
+) {
+    val endMs: Long get() = startMs + durationMs
+}
+
+/** Default on-screen time for a newly placed emoji accent. */
+const val DEFAULT_EMOJI_DURATION_MS = 3000L
+/** Default emoji size as a fraction of the canvas width. */
+const val DEFAULT_EMOJI_SIZE_FRAC = 0.25f
+
+/**
+ * Emoji accent (Part D / Step 5): one system Unicode emoji placed on
+ * the canvas + timeline like a sticker. Rendered by the system font
+ * in [com.typemotion.app.export.FrameRenderer] — no emoji image
+ * files are bundled or copied.
+ */
+data class TimelineEmoji(
+    val id: String = UUID.randomUUID().toString(),
+    /** The emoji itself, e.g. "🔥". */
+    val emoji: String,
+    val displayName: String,
+    /** Start time on the timeline, milliseconds from 0. */
+    val startMs: Long,
+    /** On-screen duration in milliseconds. */
+    val durationMs: Long = DEFAULT_EMOJI_DURATION_MS,
+    /** Centre position as a fraction of the canvas width/height (0..1). */
+    val xFrac: Float = 0.5f,
+    val yFrac: Float = 0.5f,
+    /** Height as a fraction of the canvas width (0.1..0.9). */
+    val sizeFrac: Float = DEFAULT_EMOJI_SIZE_FRAC
+) {
+    val endMs: Long get() = startMs + durationMs
+}

@@ -58,6 +58,14 @@ object ProjectRepository {
             com.typemotion.app.media.VoiceStore.deleteFiles(
                 context, project.voices.map { it.fileName }
             )
+            // Same for background photos (original + cutout + blur).
+            val bg = project.background
+            if (bg != null) {
+                com.typemotion.app.media.BackgroundStore.deleteFiles(
+                    context,
+                    listOf(bg.originalFileName, bg.cutoutFileName, bg.blurredFileName)
+                )
+            }
         }
         persist(context, loadAll(context).filter { it.id != projectId })
     }
@@ -137,6 +145,56 @@ object ProjectRepository {
         }
         put("voices", voices)
         put("watermarkEnabled", project.watermarkEnabled)
+        // Step 5 effect + background + flight maps + emojis — missing
+        // keys load as none/empty, so Step 2/3/4 projects still open.
+        val effect = JSONObject().apply {
+            put("effectId", project.effect.effectId)
+            put("brightness", project.effect.brightness.toDouble())
+            put("contrast", project.effect.contrast.toDouble())
+            put("saturation", project.effect.saturation.toDouble())
+            put("vignette", project.effect.vignette.toDouble())
+        }
+        put("effect", effect)
+        val bg = project.background
+        if (bg != null) {
+            put("background", JSONObject().apply {
+                put("originalFileName", bg.originalFileName)
+                put("displayName", bg.displayName)
+                put("segmented", bg.segmented)
+                if (bg.cutoutFileName != null) put("cutoutFileName", bg.cutoutFileName)
+                if (bg.blurredFileName != null) put("blurredFileName", bg.blurredFileName)
+                put("mode", bg.mode.name)
+                put("colorArgb", bg.colorArgb)
+            })
+        }
+        val flightMaps = JSONArray()
+        for (map in project.flightMaps) {
+            flightMaps.put(JSONObject().apply {
+                put("id", map.id)
+                put("fromLabel", map.fromLabel)
+                put("toLabel", map.toLabel)
+                put("startMs", map.startMs)
+                put("durationMs", map.durationMs)
+                put("xFrac", map.xFrac.toDouble())
+                put("yFrac", map.yFrac.toDouble())
+                put("sizeFrac", map.sizeFrac.toDouble())
+            })
+        }
+        put("flightMaps", flightMaps)
+        val emojis = JSONArray()
+        for (emoji in project.emojis) {
+            emojis.put(JSONObject().apply {
+                put("id", emoji.id)
+                put("emoji", emoji.emoji)
+                put("displayName", emoji.displayName)
+                put("startMs", emoji.startMs)
+                put("durationMs", emoji.durationMs)
+                put("xFrac", emoji.xFrac.toDouble())
+                put("yFrac", emoji.yFrac.toDouble())
+                put("sizeFrac", emoji.sizeFrac.toDouble())
+            })
+        }
+        put("emojis", emojis)
     }
 
     private fun projectFromJson(obj: JSONObject): Project {
@@ -235,7 +293,77 @@ object ProjectRepository {
             sfx = sfxList,
             stickers = stickerList,
             voices = voiceList,
-            watermarkEnabled = obj.optBoolean("watermarkEnabled", true)
+            watermarkEnabled = obj.optBoolean("watermarkEnabled", true),
+            effect = run {
+                val e = obj.optJSONObject("effect")
+                if (e == null) ProjectEffect() else ProjectEffect(
+                    effectId = e.optString("effectId", VideoEffect.NONE.id),
+                    brightness = e.optDouble("brightness", 0.0).toFloat(),
+                    contrast = e.optDouble("contrast", 1.0).toFloat(),
+                    saturation = e.optDouble("saturation", 1.0).toFloat(),
+                    vignette = e.optDouble("vignette", 0.0).toFloat()
+                )
+            },
+            background = obj.optJSONObject("background")?.let { b ->
+                val mode = try {
+                    BackgroundMode.valueOf(b.optString("mode", BackgroundMode.SOLID.name))
+                } catch (e: IllegalArgumentException) {
+                    BackgroundMode.SOLID
+                }
+                TimelineBackground(
+                    originalFileName = b.optString("originalFileName", ""),
+                    displayName = b.optString("displayName", ""),
+                    segmented = b.optBoolean("segmented", false),
+                    cutoutFileName = b.optString("cutoutFileName", "").takeIf { it.isNotEmpty() },
+                    blurredFileName = b.optString("blurredFileName", "").takeIf { it.isNotEmpty() },
+                    mode = mode,
+                    colorArgb = b.optInt("colorArgb", 0xFF1E3A5F.toInt())
+                )
+            },
+            flightMaps = run {
+                val list = ArrayList<TimelineFlightMap>()
+                val arr = obj.optJSONArray("flightMaps")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val m = arr.getJSONObject(i)
+                        list.add(
+                            TimelineFlightMap(
+                                id = m.optString("id", ""),
+                                fromLabel = m.optString("fromLabel", "Home"),
+                                toLabel = m.optString("toLabel", "Destination"),
+                                startMs = m.optLong("startMs", 0L),
+                                durationMs = m.optLong("durationMs", DEFAULT_FLIGHT_MAP_DURATION_MS),
+                                xFrac = m.optDouble("xFrac", 0.5).toFloat(),
+                                yFrac = m.optDouble("yFrac", 0.5).toFloat(),
+                                sizeFrac = m.optDouble("sizeFrac", 0.8).toFloat()
+                            )
+                        )
+                    }
+                }
+                list
+            },
+            emojis = run {
+                val list = ArrayList<TimelineEmoji>()
+                val arr = obj.optJSONArray("emojis")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val m = arr.getJSONObject(i)
+                        list.add(
+                            TimelineEmoji(
+                                id = m.optString("id", ""),
+                                emoji = m.optString("emoji", "🔥"),
+                                displayName = m.optString("displayName", ""),
+                                startMs = m.optLong("startMs", 0L),
+                                durationMs = m.optLong("durationMs", DEFAULT_EMOJI_DURATION_MS),
+                                xFrac = m.optDouble("xFrac", 0.5).toFloat(),
+                                yFrac = m.optDouble("yFrac", 0.5).toFloat(),
+                                sizeFrac = m.optDouble("sizeFrac", DEFAULT_EMOJI_SIZE_FRAC.toDouble()).toFloat()
+                            )
+                        )
+                    }
+                }
+                list
+            }
         )
     }
 }
