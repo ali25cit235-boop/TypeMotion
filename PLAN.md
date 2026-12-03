@@ -22,9 +22,34 @@ compileSdk 34, minSdk 26, targetSdk 34
 | 6 | **AI agent inside the app is a FUTURE phase (Step 6)** — it will analyse a video and add/edit SFX itself. NOT built now. |
 | 7 | Creator permission: KineCut's creator (Yashwant Shila) gave Ali permission on Instagram to build this — add new features, send him the APK link back, and publish our own APK on Play Store under a different name with changed UI. |
 | 8 | **Stickers = 114 GENERIC animated GIFs** bundled in `assets/stickers/` (22 kept from the first 35-pack + 92 new from Giphy, all verified animated + transparent where claimed; see `assets/stickers/STICKERS.md`). 13 copyrighted/celebrity clips from the first pack EXCLUDED (The Office, WWE, Simpsons, Adam Sandler, Bad Bunny, Michael Jordan, Bryan Cranston, Breaking Bad, Snoopy, Dead Meat James, gifbin watermark). No movie/TV/anime characters, no celebrity faces — ever. |
-| 9 | **Gemini API auto-edit (AI edits the video per script) = FUTURE** — after Step 6 planning, NOT in this batch. **UI redesign = LATER phase** — after this batch (SFX + stickers + sticker animations) is complete. |
+| 9 | **Gemini API auto-edit (AI edits the video per script) = FUTURE** — after Step 6 planning, NOT in this batch. **UI = KineCut's as-is for now; UI redesign/changes ONLY when Ali says what to change (Ali, 3 Dec ~19:28).** |
+| 10 | **UI REDESIGN — FULL BRIEF (Ali, 3 Dec ~19:20; PARKED — Ali, 3 Dec ~19:28: pehle KineCut ka UI as-is use hoga, changes sirf tab jab Ali bataye):** build the BEST UI using the UI/UX Pro Max skill + all other website/design skills. **Liquid Glass, fully transparent** surfaces everywhere. **NO blue colours** — premium colours only, Muse's best judgment. **Dark mode + Light mode** (both, fully working). **ALL fonts downloaded/bundled** — every font in the app, working offline (copy 100 OFL TTFs (101 total bundled; Luckiest Guy is Apache-2.0, excluded) from `~/workspace/kinecut-apk/extracted/assets/fonts/` — creator permission + OFL; measure total size and report). **ALL styles downloaded/bundled** — every text style working offline. **Best Liquid Glass animations, Muse's judgment** (M3 Expressive springs, shared-element transitions, micro-interactions, bottom sheets) + any other best-in-class touches Muse judges fit. **Work in PARTS, smaller first** (Ali, 3 Dec ~19:21). Build goes through **GitHub Actions only** (run #1 already succeeded) — **NEVER retry the SDK install** on VM or server. |
 
 ---
+
+## BUILD SEQUENCE — CORRECTED (Ali, 3 Dec ~19:24)
+
+UI redesign goes LAST. Clone ALL KineCut features first, then change the UI at the very end. (Coordinator redirect after Ali was unhappy UI started first.)
+
+| Part | PLAN.md step | What |
+|---|---|---|
+| A | Step 2 | Core editor: text input → animated typography on 9:16 canvas, font picker, 5 text animations to start, per-line timeline timing, preview player, export MP4 1080×1920 30fps on-device, foreground-service export with progress. |
+| B | Step 3 | SFX browser (two tabs Meme/Safe), stickers browser, sticker entry animations per Step 3 spec, TypeMotion watermark on export. |
+| C | Step 4 | Voices: Gemini TTS (user's own Google AI Studio key, on-device only) + offline voices fallback. |
+| D | Step 5 | Background remover (ML Kit on-device) + effects (GLSL shader set). |
+| E (LAST) | Decision 10 | UI redesign: Liquid Glass, no blue, premium colours, dark+light modes, all fonts/styles bundled. |
+
+Everything cloned EXCEPT ads — and NO meme stickers either (copyrighted, Decision 3 locked; the 114 generic stickers stay). Regression rule + future-proof navigation (extensible bottom nav/sections, one consistent motion system, no dead-end design) apply to every part.
+Parked UI theme work (Part 1, stopped 19:25): `ui/theme/Theme.kt` (312 lines) + `ui/theme/Type.kt` (196 lines) kept — signature-compatible with MainActivity, font loading try/catch with Default fallback, no conflict with Parts A–D; Part E will refine/replace them. Glass components were never started.
+
+## FINAL SPEC (Ali, 3 Dec ~19:28 — SUPERSEDES the redesign plan above)
+
+**Faithful clone, stopgap version.** Everything WORKING exactly like the reference app. Only TWO changes allowed:
+1. **NAME = TypeMotion** (package `com.typemotion.app` — done; verified 19:29: zero "KineCut" strings anywhere in `app/src/main/`).
+2. **Ads removed** (no AdMob, no ad SDKs, no ad permissions).
+
+Everything else — UI, screens, flows, features — the reference app's, SAME, as-is. **NO redesign, NO extra improvements, NO new touches** in this version. The Liquid Glass / premium UI brief (Decision 10) stays PARKED. Any change (including UI) happens ONLY when Ali tells us what to change, later. Later updates come after this working clone.
+**Process:** Parts A–D in order; push to GitHub after EACH part (server bridge) so the repo updates fast and each build verifies. Report after each part: what was cloned, what was pushed, build status. APK download by Ali himself (browser download task stopped).
 
 ## KineCut feature reference (what we are matching, from INVENTORY.md)
 
@@ -143,20 +168,15 @@ compileSdk 34, minSdk 26, targetSdk 34
    targets over time; 34 is the safe Step 2 choice.
 4. **Watermark toggle:** can users turn the TypeMotion watermark off, or is it
    always on?
-5. **Fonts at launch:** bundle ~20 starter fonts in the APK, or download all
-   on demand? (Bundling 20 keeps the APK small; download needs internet.)
+5. **Fonts at launch: ANSWERED (Ali, 3 Dec ~19:20) — bundle ALL fonts downloaded in the APK** (100 OFL TTFs — 101 total bundled; Luckiest Guy excluded, Apache-2.0), not ~20, not on-demand only.
 6. **Play Store:** publish under Ali's account or a parent's account?
    (Ali is 17 — Play developer account needs 18+; same constraint as before.)
 
-## Blockers for Step 2
-- **JDK 17 + Android SDK install on this VM: HALTED (Ali, 3 Dec ~17:00) — do
-  NOT retry the install here.** Build moves to **Ali's laptop (Android
-  Studio)** — Ali is installing it himself (he has Kotlin history: built an
-  overlay-permission app before). Project ZIP v0.1 (7.6 MB) was sent to Ali
-  3 Dec ~17:03 (link expires 5 Dec ~17:03); the stickers batch goes to him
-  as an updated ZIP/folder next.
-- **Shared Drive workflow (Ali, 3 Dec ~17:06):** the TypeMotion project/APK
-  lives in ONE shared place (Google Drive, single updated copy) — Ali uploads
-  his builds there, Muse uploads her changes there, both download from there.
-  (Not the locked aliwebstudio account — a different Drive.)
-- Open questions 1–6 above need Ali's answers before Step 2 design is final.
+## Blockers for Step 2 — RESOLVED 3 Dec 2026
+- **SDK install on this VM: HALTED — do NOT retry, ever.** Build moved to
+  **GitHub Actions** — WORKING: run #1 "Android Build" succeeded 3 Dec 19:02
+  PKT, APK artifact `typemotion-debug-apk` (~64 MB) produced. Push path:
+  server bridge (EC2 `~/typemotion-git/TypeMotion`, deploy key "TypeMotion
+  Server", `GIT_SSH_COMMAND="ssh -i ~/.ssh/id_github_typemotion"`).
+  Ali's laptop Android Studio is a second build path, not needed for this.
+- Open questions 1–4, 6 still open (Ali's answers pending); Q5 answered above.
