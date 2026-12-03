@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Placeholder TypeMotion icon: crimson "T" on cream. Step 2+ will replace
+         with the final brand mark. -->
+    <path
+        android:fillColor="#FAF5EB"
+        android:pathData="M0,0h108v108H0z"/>
+    <path
+        android:fillColor="#D42B3F"
+        android:pathData="M34,26h40v10H59v46h-10V36H34z"/>
+    <path
+        android:fillColor="#E3A72F"
+        android:pathData="M34,86h40v4H34z"/>
+</vector>
