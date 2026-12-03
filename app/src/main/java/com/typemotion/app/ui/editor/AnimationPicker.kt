@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -44,6 +45,7 @@ val starterPresets: List<TextStylePreset>
         TextStylePresets.presetsByEntrance(entrance).firstOrNull()
     }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnimationPicker(
     selectedPresetId: String,

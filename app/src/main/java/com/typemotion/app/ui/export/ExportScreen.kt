@@ -91,7 +91,7 @@ fun ExportScreen(
                     style = MaterialTheme.typography.titleMedium
                 )
                 LinearProgressIndicator(
-                    progress = { s.progress / 100f },
+                    progress = s.progress / 100f,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Text(
