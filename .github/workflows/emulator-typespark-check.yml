@@ -1,0 +1,159 @@
+name: TypeSpark v3.2.2 Emulator Check
+
+# Runtime verification for the TypeSpark mod APK (com.typespark.app, v46).
+# Static checks passed twice before and the app STILL crashed on Ali's
+# phone (v3.2 updater VerifyError, v3.2.1 a8.b VerifyError), so this
+# workflow PROVES the app opens: install all 4 split APKs, launch,
+# screenshot the home screen, and FAIL the job if logcat shows any
+# FATAL / VerifyError for com.typespark.app.
+#
+# ARCHITECTURE: the APK is 32-bit ARM-ONLY (only armeabi-v7a .so files).
+# Two legs run in parallel (matrix, fail-fast false):
+#   x86_64    — fast KVM boot; relies on the emulator image's built-in ARM
+#               binary translation (ndk_translation) to run the ARM .so
+#               files. The job records ro.product.cpu.abilist so we can SEE
+#               whether armeabi-v7a is offered. If install fails with
+#               INSTALL_FAILED_NO_MATCHING_ABIS, that leg is INCONCLUSIVE
+#               (an environment limit, not an app failure) — the arm64 leg
+#               is the verdict.
+#   arm64-v8a — slow software-emulated ARM64 boot (no KVM for ARM on the
+#               x86_64 runner), but architecturally exact: 32-bit ARM code
+#               runs natively under the ARM64 OS. This leg is the verdict.
+# Each leg publishes its own results branch (no cross-job push race):
+#   typespark-v322-x86_64 / typespark-v322-arm64
+# A 32-bit install warning is EXPECTED and is NOT a failure.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/emulator-typespark-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            leg: x86_64
+            boot_timeout: 900
+          - arch: arm64-v8a
+            leg: arm64
+            boot_timeout: 1800
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download TypeSpark v3.2.2 APKs
+        run: |
+          mkdir -p apks
+          cd apks
+          curl -fL -o typespark-base.apk.part-aa https://kinecut-apk-host.pages.dev/typespark/typespark-base.apk.part-aa
+          curl -fL -o typespark-base.apk.part-ab https://kinecut-apk-host.pages.dev/typespark/typespark-base.apk.part-ab
+          curl -fL -o config.armeabi_v7a.apk https://kinecut-apk-host.pages.dev/typespark/config.armeabi_v7a.apk
+          curl -fL -o config.en.apk https://kinecut-apk-host.pages.dev/typespark/config.en.apk
+          curl -fL -o config.mdpi.apk https://kinecut-apk-host.pages.dev/typespark/config.mdpi.apk
+          cat typespark-base.apk.part-* > typespark-v3.2.2.apk
+          echo "e221cc5de1fbf1d2b8bd64ba9c73e169  typespark-v3.2.2.apk" | md5sum -c -
+          echo "575dc0c085fa10839b69f356962c58f4  config.armeabi_v7a.apk" | md5sum -c -
+          echo "38fd29a122e35b410f7f63fecd5a5610  config.en.apk" | md5sum -c -
+          echo "1631b3e7e6e9b4df0647eac68ac56659  config.mdpi.apk" | md5sum -c -
+          ls -la
+
+      - name: Pre-create AVD (fail fast if image/AVD is broken)
+        run: |
+          set -x
+          SDK="$ANDROID_SDK_ROOT"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "system-images;android-34;google_apis;${{ matrix.arch }}"
+          echo "no" | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n test -k "system-images;android-34;google_apis;${{ matrix.arch }}" --device "pixel_7" --force
+          "$SDK/cmdline-tools/latest/bin/avdmanager" list avd | grep -q "Name: test"
+
+      - name: Run emulator + TypeSpark launch check
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: ${{ matrix.arch }}
+          target: google_apis
+          profile: pixel_7
+          emulator-boot-timeout: ${{ matrix.boot_timeout }}
+          disable-animations: true
+          emulator-options: -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -wipe-data
+          script: |
+            set -x
+            mkdir -p results
+            adb devices -l
+            echo "=== ABI list (does the image offer armeabi-v7a?) ===" | tee results/abilist.txt
+            adb shell getprop ro.product.cpu.abilist | tee -a results/abilist.txt
+            adb shell getprop ro.product.cpu.abilist32 | tee -a results/abilist.txt
+            echo "=== INSTALL (all 4 splits, base first) ==="
+            adb install-multiple apks/typespark-v3.2.2.apk apks/config.armeabi_v7a.apk apks/config.en.apk apks/config.mdpi.apk 2>&1 | tee results/install.log
+            grep -q "Success" results/install.log
+            adb shell pm list packages | grep com.typespark.app | tee results/package.txt
+            adb shell dumpsys package com.typespark.app | grep -m1 versionCode | tee -a results/package.txt
+            echo "=== LAUNCH ==="
+            adb logcat -c
+            adb shell monkey -p com.typespark.app -c android.intent.category.LAUNCHER 1
+            # App cold start can be slow (esp. ARM emulation) — poll up to 180s
+            for i in $(seq 1 18); do
+              sleep 10
+              if adb shell pidof com.typespark.app > /dev/null 2>&1; then echo "process alive after ${i}0s"; break; fi
+              echo "waiting for process... ${i}0s"
+            done
+            adb shell pidof com.typespark.app | tee results/pid.txt
+            test -s results/pid.txt
+            sleep 10
+            adb exec-out screencap -p > results/home-1.png
+            adb shell dumpsys window windows | grep -i -m3 "mCurrentFocus\|mFocusedApp" | tee results/focus.txt || true
+            adb shell dumpsys activity activities | grep -m1 -i "ResumedActivity" | tee results/resumed-activity.txt || true
+            sleep 10
+            adb shell pidof com.typespark.app | tee results/pid-later.txt
+            test -s results/pid-later.txt
+            adb exec-out screencap -p > results/home-2.png
+            echo "=== LOGCAT (crash buffer + full) ==="
+            adb logcat -b crash -d > results/logcat-crash.txt || true
+            adb logcat -d > results/logcat.txt || true
+            echo "=== VERDICT ==="
+            if grep -qE "FATAL|VerifyError" results/logcat-crash.txt results/logcat.txt; then
+              echo "FAIL: crash / VerifyError found in logcat" | tee results/verdict.txt
+              grep -E "FATAL|VerifyError|AndroidRuntime" results/logcat.txt | head -60 | tee -a results/verdict.txt
+              exit 1
+            fi
+            if ! adb shell pidof com.typespark.app > /dev/null 2>&1; then
+              echo "FAIL: app process is gone after launch (crashed or killed)" | tee results/verdict.txt
+              exit 1
+            fi
+            echo "PASS: app installed, launched, process alive at launch+10s and +20s, no FATAL/VerifyError in logcat" | tee results/verdict.txt
+
+      - name: Diagnose emulator failure
+        if: failure()
+        run: |
+          echo "=== adb devices ==="; adb devices -l || true
+          echo "=== emulator processes ==="; ps aux | grep -i [e]mulator || echo "no emulator process running"
+          echo "=== AVDs ==="; "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager" list avd || true
+          echo "=== disk ==="; df -h || true
+
+      - name: Upload results (artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: typespark-v322-${{ matrix.leg }}
+          path: results/
+          retention-days: 30
+
+      - name: Publish results to branch
+        if: always()
+        run: |
+          ls -la results/ || echo "no results dir"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B typespark-v322-${{ matrix.leg }}
+          git add results/ || true
+          git commit -m "TypeSpark v3.2.2 emulator check (${{ matrix.leg }}, run ${{ github.run_number }})" || echo "nothing to commit"
+          git push origin typespark-v322-${{ matrix.leg }} --force || echo "push failed"
