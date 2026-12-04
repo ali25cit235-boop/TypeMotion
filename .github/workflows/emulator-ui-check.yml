@@ -17,6 +17,16 @@ name: Emulator UI Check (KineCut mod)
 # action's 600s default boot timeout just spun until it gave up.
 # crawl.py never ran; no results artifact was produced.
 #
+# RUN #2 FAILURE (4 Dec 2026, 1m3s, commit 9d1afc6): "Process completed
+# with exit code 1" — failed FAST, so it died in an early step (almost
+# certainly the new pre-create AVD step above; checkout + APK download
+# passed in run #1 and the emulator step alone takes longer than 63s).
+# The exact failing line could not be read from here (job-log download
+# via API needs admin rights; gh not logged in; Actions page shows
+# annotations only). This step is now explicit + traced (set -x, license
+# accept, verify via `avdmanager list avd` instead of a hardcoded dir)
+# so run #3's log shows exactly which line fails, if it fails.
+#
 # FIX (run #2):
 #  1. Pre-create the AVD explicitly and VERIFY it exists before the
 #     emulator action runs — an AVD/image failure now fails fast with
@@ -65,12 +75,15 @@ jobs:
 
       - name: Pre-create AVD (fail fast if image/AVD is broken)
         run: |
+          set -x
           SDK="$ANDROID_SDK_ROOT"
-          echo "SDK: $SDK"
+          echo "SDK=$SDK HOME=$HOME"
+          ls "$SDK/cmdline-tools/latest/bin/" | head
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           "$SDK/cmdline-tools/latest/bin/sdkmanager" "system-images;android-34;google_apis;x86_64"
           echo "no" | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n test -k "system-images;android-34;google_apis;x86_64" --device "pixel_7" --force
           "$SDK/cmdline-tools/latest/bin/avdmanager" list avd
-          test -d "$HOME/.android/avd/test.avd"
+          "$SDK/cmdline-tools/latest/bin/avdmanager" list avd | grep -q "Name: test"
 
       - name: Run emulator + exhaustive UI crawl
         uses: reactivecircus/android-emulator-runner@v2
