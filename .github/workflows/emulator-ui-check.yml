@@ -1,0 +1,76 @@
+name: Emulator UI Check (KineCut mod)
+
+# CHECK ONLY — no changes to the app/APK. Exhaustive UI crawl:
+# every screen + popup gets exactly one full-screen screenshot
+# (scrollable screens get scroll continuations), plus a screenrecord
+# of the first minutes for animations. Results are pushed to the
+# emulator-results branch and uploaded as an artifact.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/emulator-ui-check.yml'
+      - 'emulator/crawl.py'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download v2 APKs
+        run: |
+          mkdir -p apks
+          cd apks
+          curl -fL -o kinecut-noads.apk.part-aa https://kinecut-apk-host.pages.dev/kinecut-noads.apk.part-aa
+          curl -fL -o kinecut-noads.apk.part-ab https://kinecut-apk-host.pages.dev/kinecut-noads.apk.part-ab
+          curl -fL -o config.armeabi_v7a.apk https://kinecut-apk-host.pages.dev/config.armeabi_v7a.apk
+          curl -fL -o config.en.apk https://kinecut-apk-host.pages.dev/config.en.apk
+          curl -fL -o config.mdpi.apk https://kinecut-apk-host.pages.dev/config.mdpi.apk
+          cat kinecut-noads.apk.part-* > kinecut-noads.apk
+          echo "5768025823126600b7d686be7ba56508  kinecut-noads.apk" | md5sum -c -
+          ls -la
+          test "$(stat -c%s config.armeabi_v7a.apk)" -eq 6935066
+          test "$(stat -c%s config.en.apk)" -eq 69978
+          test "$(stat -c%s config.mdpi.apk)" -eq 69728
+
+      - name: Run emulator + exhaustive UI crawl
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_7
+          emulator-options: -no-snapshot-save -no-window -no-audio -gpu swiftshader_indirect
+          script: |
+            adb install-multiple apks/*.apk
+            adb shell pm list packages | grep com.kinecut.app
+            adb shell pm grant com.kinecut.app android.permission.READ_MEDIA_IMAGES || true
+            adb shell pm grant com.kinecut.app android.permission.READ_MEDIA_VIDEO || true
+            adb shell pm grant com.kinecut.app android.permission.READ_MEDIA_AUDIO || true
+            adb shell pm grant com.kinecut.app android.permission.POST_NOTIFICATIONS || true
+            python3 emulator/crawl.py
+
+      - name: Upload crawl results (artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-crawl-results
+          path: results/
+          retention-days: 30
+
+      - name: Publish results to emulator-results branch
+        if: always()
+        run: |
+          ls -la results/ || echo "no results dir"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B emulator-results
+          git add results/ || true
+          git commit -m "Emulator UI crawl results (run ${{ github.run_number }})" || echo "nothing to commit"
+          git push origin emulator-results --force || echo "push failed"
