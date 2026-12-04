@@ -5,6 +5,30 @@ name: Emulator UI Check (KineCut mod)
 # (scrollable screens get scroll continuations), plus a screenrecord
 # of the first minutes for animations. Results are pushed to the
 # emulator-results branch and uploaded as an artifact.
+#
+# RUN #1 FAILURE (4 Dec 2026, 11m22s): "Timeout waiting for emulator
+# to boot." The boot-wait loop polled
+#   adb -s emulator-5554 shell getprop sys.boot_completed
+# and got "adb: device 'emulator-5554' not found" every time — the
+# emulator NEVER registered with adb at all. That is not a slow boot
+# (a running emulator shows up in `adb devices` within seconds, even
+# while still booting); the emulator process either never started or
+# died immediately (AVD / system-image / launch failure), and the
+# action's 600s default boot timeout just spun until it gave up.
+# crawl.py never ran; no results artifact was produced.
+#
+# FIX (run #2):
+#  1. Pre-create the AVD explicitly and VERIFY it exists before the
+#     emulator action runs — an AVD/image failure now fails fast with
+#     a clear message instead of hiding behind a 10-minute boot wait.
+#     The action reuses an existing AVD named `test`
+#     (force-avd-creation defaults to false).
+#  2. emulator-boot-timeout 600 -> 900 (slow boots get more time).
+#  3. disable-animations: true (less load during boot).
+#  4. emulator-options: -wipe-data for a clean cold boot.
+#  5. Failure diagnostic step: if the emulator step fails again, dump
+#     `adb devices`, the emulator process list, the AVD list and disk
+#     space so the next failure is diagnosable from the log alone.
 on:
   push:
     branches: [main]
@@ -39,6 +63,15 @@ jobs:
           test "$(stat -c%s config.en.apk)" -eq 69978
           test "$(stat -c%s config.mdpi.apk)" -eq 69728
 
+      - name: Pre-create AVD (fail fast if image/AVD is broken)
+        run: |
+          SDK="$ANDROID_SDK_ROOT"
+          echo "SDK: $SDK"
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" "system-images;android-34;google_apis;x86_64"
+          echo "no" | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd -n test -k "system-images;android-34;google_apis;x86_64" --device "pixel_7" --force
+          "$SDK/cmdline-tools/latest/bin/avdmanager" list avd
+          test -d "$HOME/.android/avd/test.avd"
+
       - name: Run emulator + exhaustive UI crawl
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -46,8 +79,11 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_7
-          emulator-options: -no-snapshot-save -no-window -no-audio -gpu swiftshader_indirect
+          emulator-boot-timeout: 900
+          disable-animations: true
+          emulator-options: -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -wipe-data
           script: |
+            adb devices -l
             adb install-multiple apks/*.apk
             adb shell pm list packages | grep com.kinecut.app
             adb shell pm grant com.kinecut.app android.permission.READ_MEDIA_IMAGES || true
@@ -55,6 +91,22 @@ jobs:
             adb shell pm grant com.kinecut.app android.permission.READ_MEDIA_AUDIO || true
             adb shell pm grant com.kinecut.app android.permission.POST_NOTIFICATIONS || true
             python3 emulator/crawl.py
+
+      - name: Diagnose emulator failure
+        if: failure()
+        run: |
+          echo "=== adb devices ==="
+          adb devices -l || true
+          echo "=== adb server restart + devices ==="
+          adb kill-server || true
+          adb start-server || true
+          adb devices -l || true
+          echo "=== emulator processes ==="
+          ps aux | grep -i [e]mulator || echo "no emulator process running"
+          echo "=== AVDs ==="
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager" list avd || true
+          echo "=== disk ==="
+          df -h || true
 
       - name: Upload crawl results (artifact)
         if: always()
