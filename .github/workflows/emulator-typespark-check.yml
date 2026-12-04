@@ -7,6 +7,15 @@ name: TypeSpark v3.2.2 Emulator Check
 # screenshot the home screen, and FAIL the job if logcat shows any
 # FATAL / VerifyError for com.typespark.app.
 #
+# ERROR REPORTING (standing rule): EVERY error is captured, not just
+# pass/fail — the full logcat (FATAL, VerifyError, native-library
+# errors, install errors), screenshots, and a machine-readable
+# results/result.json are uploaded as artifacts AND pushed to a results
+# branch. If the emulator itself errors (boot fail, install fail, ARM
+# translation issue), that error is in result.json + the job log — never
+# hidden. The job FAILS (non-zero exit) on any error so the failure is
+# visible on the Actions page.
+#
 # ARCHITECTURE: the APK is 32-bit ARM-ONLY (only armeabi-v7a .so files).
 # Two legs run in parallel (matrix, fail-fast false):
 #   x86_64    — fast KVM boot; relies on the emulator image's built-in ARM
@@ -47,6 +56,10 @@ jobs:
           - arch: arm64-v8a
             leg: arm64
             boot_timeout: 1800
+    env:
+      LEG: ${{ matrix.leg }}
+      RUN_NUMBER: ${{ github.run_number }}
+      RUN_URL: https://github.com/ali25cit235-boop/TypeMotion/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
 
@@ -86,50 +99,109 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-audio -gpu swiftshader_indirect -no-snapshot -wipe-data
           script: |
+            set +e
             set -x
             mkdir -p results
+            VERDICT="FAIL"
+            REASON=""
+            INSTALL_OK=false
+            APP_ALIVE=false
             adb devices -l
             echo "=== ABI list (does the image offer armeabi-v7a?) ===" | tee results/abilist.txt
             adb shell getprop ro.product.cpu.abilist | tee -a results/abilist.txt
             adb shell getprop ro.product.cpu.abilist32 | tee -a results/abilist.txt
             echo "=== INSTALL (all 4 splits, base first) ==="
             adb install-multiple apks/typespark-v3.2.2.apk apks/config.armeabi_v7a.apk apks/config.en.apk apks/config.mdpi.apk 2>&1 | tee results/install.log
-            grep -q "Success" results/install.log
-            adb shell pm list packages | grep com.typespark.app | tee results/package.txt
-            adb shell dumpsys package com.typespark.app | grep -m1 versionCode | tee -a results/package.txt
-            echo "=== LAUNCH ==="
-            adb logcat -c
-            adb shell monkey -p com.typespark.app -c android.intent.category.LAUNCHER 1
-            # App cold start can be slow (esp. ARM emulation) — poll up to 180s
-            for i in $(seq 1 18); do
-              sleep 10
-              if adb shell pidof com.typespark.app > /dev/null 2>&1; then echo "process alive after ${i}0s"; break; fi
-              echo "waiting for process... ${i}0s"
-            done
-            adb shell pidof com.typespark.app | tee results/pid.txt
-            test -s results/pid.txt
-            sleep 10
-            adb exec-out screencap -p > results/home-1.png
-            adb shell dumpsys window windows | grep -i -m3 "mCurrentFocus\|mFocusedApp" | tee results/focus.txt || true
-            adb shell dumpsys activity activities | grep -m1 -i "ResumedActivity" | tee results/resumed-activity.txt || true
-            sleep 10
-            adb shell pidof com.typespark.app | tee results/pid-later.txt
-            test -s results/pid-later.txt
-            adb exec-out screencap -p > results/home-2.png
-            echo "=== LOGCAT (crash buffer + full) ==="
-            adb logcat -b crash -d > results/logcat-crash.txt || true
-            adb logcat -d > results/logcat.txt || true
-            echo "=== VERDICT ==="
-            if grep -qE "FATAL|VerifyError" results/logcat-crash.txt results/logcat.txt; then
-              echo "FAIL: crash / VerifyError found in logcat" | tee results/verdict.txt
-              grep -E "FATAL|VerifyError|AndroidRuntime" results/logcat.txt | head -60 | tee -a results/verdict.txt
-              exit 1
+            if grep -q "Success" results/install.log; then
+              INSTALL_OK=true
+            else
+              REASON="install failed (see install.log)"
             fi
-            if ! adb shell pidof com.typespark.app > /dev/null 2>&1; then
-              echo "FAIL: app process is gone after launch (crashed or killed)" | tee results/verdict.txt
-              exit 1
+            if [ "$INSTALL_OK" = true ]; then
+              adb shell pm list packages | grep com.typespark.app | tee results/package.txt
+              adb shell dumpsys package com.typespark.app | grep -m1 versionCode | tee -a results/package.txt
+              adb logcat -c
+              adb shell monkey -p com.typespark.app -c android.intent.category.LAUNCHER 1
+              # App cold start can be slow (esp. ARM emulation) — poll up to 180s
+              for i in $(seq 1 18); do
+                sleep 10
+                if adb shell pidof com.typespark.app > /dev/null 2>&1; then echo "process alive after ${i}0s"; break; fi
+                echo "waiting for process... ${i}0s"
+              done
+              if adb shell pidof com.typespark.app > /dev/null 2>&1; then
+                APP_ALIVE=true
+                adb shell pidof com.typespark.app | tee results/pid.txt
+                sleep 10
+                adb exec-out screencap -p > results/home-1.png
+                adb shell dumpsys window windows | grep -i -m3 "mCurrentFocus\|mFocusedApp" | tee results/focus.txt || true
+                adb shell dumpsys activity activities | grep -m1 -i "ResumedActivity" | tee results/resumed-activity.txt || true
+                sleep 10
+                if adb shell pidof com.typespark.app > /dev/null 2>&1; then
+                  adb shell pidof com.typespark.app | tee results/pid-later.txt
+                  adb exec-out screencap -p > results/home-2.png
+                else
+                  APP_ALIVE=false
+                  REASON="app process died between launch+10s and +20s (crash after start)"
+                fi
+              else
+                REASON="app process never appeared after launch (crashed on start or never started)"
+              fi
+              adb logcat -b crash -d > results/logcat-crash.txt || true
+              adb logcat -d > results/logcat.txt || true
             fi
-            echo "PASS: app installed, launched, process alive at launch+10s and +20s, no FATAL/VerifyError in logcat" | tee results/verdict.txt
+            # --- verdict ---
+            if [ "$INSTALL_OK" = true ] && [ "$APP_ALIVE" = true ]; then
+              if grep -qE "FATAL|VerifyError" results/logcat-crash.txt results/logcat.txt 2>/dev/null; then
+                VERDICT="FAIL"
+                REASON="FATAL/VerifyError found in logcat (see logcat.txt)"
+              else
+                VERDICT="PASS"
+                REASON="installed, launched, process alive at launch+10s and +20s, no FATAL/VerifyError in logcat"
+              fi
+            elif [ -z "$REASON" ]; then
+              REASON="install failed"
+            fi
+            echo "$VERDICT: $REASON" | tee results/verdict.txt
+            # --- machine-readable result.json (EVERY error captured) ---
+            VERDICT="$VERDICT" REASON="$REASON" INSTALL_OK="$INSTALL_OK" APP_ALIVE="$APP_ALIVE" python3 - <<'PYEOF'
+            import json, os, glob, re
+            def read(p):
+                try:
+                    with open(p, errors="replace") as f: return f.read()
+                except Exception: return ""
+            def lines(p, pat, limit=40):
+                out = []
+                for ln in read(p).splitlines():
+                    if re.search(pat, ln): out.append(ln)
+                return out[:limit]
+            fatal = lines("results/logcat.txt", r"FATAL|AndroidRuntime") + lines("results/logcat-crash.txt", r"FATAL|AndroidRuntime")
+            verr = lines("results/logcat.txt", r"VerifyError") + lines("results/logcat-crash.txt", r"VerifyError")
+            native_err = lines("results/logcat.txt", r"UnsatisfiedLinkError|dlopen failed|INSTALL_FAILED_NO_MATCHING_ABIS|linker.*failed")
+            install = read("results/install.log")
+            install_err = [l for l in install.splitlines() if "Failure" in l or "failed" in l.lower()][:10]
+            abilist = [l.strip() for l in read("results/abilist.txt").splitlines() if l.strip() and "===" not in l]
+            result = {
+              "app": "com.typespark.app",
+              "version": "v3.2.2 (versionCode 46)",
+              "leg": os.environ.get("LEG", ""),
+              "run_number": os.environ.get("RUN_NUMBER", ""),
+              "run_url": os.environ.get("RUN_URL", ""),
+              "verdict": os.environ.get("VERDICT", "FAIL"),
+              "reason": os.environ.get("REASON", ""),
+              "install_ok": os.environ.get("INSTALL_OK") == "true",
+              "app_alive": os.environ.get("APP_ALIVE") == "true",
+              "abilist": abilist,
+              "fatal_lines": fatal[:40],
+              "verifyerror_lines": verr[:40],
+              "native_lib_errors": native_err[:20],
+              "install_errors": install_err,
+              "screenshots": sorted([os.path.basename(p) for p in glob.glob("results/*.png")]),
+              "files": sorted([os.path.basename(p) for p in glob.glob("results/*")]),
+            }
+            with open("results/result.json", "w") as f: json.dump(result, f, indent=2)
+            print(json.dumps(result, indent=2))
+            PYEOF
+            if [ "$VERDICT" = "PASS" ]; then exit 0; else exit 1; fi
 
       - name: Diagnose emulator failure
         if: failure()
@@ -138,6 +210,40 @@ jobs:
           echo "=== emulator processes ==="; ps aux | grep -i [e]mulator || echo "no emulator process running"
           echo "=== AVDs ==="; "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager" list avd || true
           echo "=== disk ==="; df -h || true
+
+      - name: Ensure result.json exists (even if check died early)
+        if: always()
+        run: |
+          mkdir -p results
+          if [ ! -f results/result.json ]; then
+            python3 - <<'PYEOF'
+            import json, os, glob
+            files = sorted([os.path.basename(p) for p in glob.glob("results/*")])
+            result = {
+              "app": "com.typespark.app",
+              "version": "v3.2.2 (versionCode 46)",
+              "leg": os.environ.get("LEG", ""),
+              "run_number": os.environ.get("RUN_NUMBER", ""),
+              "run_url": os.environ.get("RUN_URL", ""),
+              "verdict": "BLOCKED",
+              "reason": "emulator check script did not complete (boot failure, AVD failure, or step error before the verdict) — see the job log; files captured: " + (", ".join(files) if files else "none"),
+              "install_ok": False,
+              "app_alive": False,
+              "abilist": [],
+              "fatal_lines": [],
+              "verifyerror_lines": [],
+              "native_lib_errors": [],
+              "install_errors": [],
+              "screenshots": [],
+              "files": files,
+            }
+            with open("results/result.json", "w") as f: json.dump(result, f, indent=2)
+            print(json.dumps(result, indent=2))
+            PYEOF
+            echo "BLOCKED: check script did not complete" | tee results/verdict.txt
+          else
+            echo "result.json already present"
+          fi
 
       - name: Upload results (artifact)
         if: always()
@@ -150,7 +256,8 @@ jobs:
       - name: Publish results to branch
         if: always()
         run: |
-          ls -la results/ || echo "no results dir"
+          if [ ! -f results/result.json ]; then echo "no result.json — nothing to publish"; exit 0; fi
+          ls -la results/
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git checkout -B typespark-v322-${{ matrix.leg }}
